@@ -1,0 +1,344 @@
+# Every vehicle in the menu. One per line:  model | name shown on the phone | size
+# size: empty = normal (6 m ahead), big = 14 m ahead (planes, helicopters, trucks, buses), trailer = big without a driver
+# [Category] starts a category. Run `make vehicles` after a change (the build does it too).
+# At most 21 categories: each one is a row on the home page, which holds 32.
+
+[Super]
+emerus|Emerus
+furia|Furia
+italirsx|Itali RSX
+tempesta|Tempesta
+thrax|Thrax
+vitello|Vitello
+zorrusso|Zorrusso
+[Sports]
+banshee|Banshee
+buffalo|Buffalo
+carbonizzare|Carbonizzare
+comet7|Comet 7
+coquette|Coquette
+coquette4|Coquette 4
+elegy|Elegy
+futo|Futo
+growler|Growler
+neon|Neon
+paragon|Paragon
+schafter3|Schafter 3
+sultan|Sultan
+[Sports Classics]
+cheetah2|Cheetah 2
+coquette2|Coquette 2
+hermes|Hermes
+infernus2|Infernus 2
+manana|Manana
+stanier55|Stanier 55
+tulip|Tulip
+tulip2|Tulip 2
+vamos|Vamos
+[Muscle]
+buccaneer|Buccaneer
+chino|Chino
+deviant|Deviant
+dominator|Dominator
+dominator9|Dominator 9
+gauntlet4|Gauntlet 4
+gauntlet5|Gauntlet 5
+golfcarthotrod|Golf Cart Hot Rod
+hustler|Hustler
+impaler6|Impaler 6
+montagne|Montagne
+phoenix|Phoenix
+ruiner|Ruiner
+slamvan|Slamvan
+yosemite|Yosemite
+[Coupes]
+cypher|Cypher
+devanity|Devanity
+dominator7|Dominator 7
+drafter|Drafter
+fr36|FR36
+lasso|Lasso
+penumbra|Penumbra
+penumbraff|Penumbra FF
+sugoi|Sugoi
+sungrazer|Sungrazer
+vectre|Vectre
+vigero3|Vigero 3
+windsor2|Windsor 2
+zion2|Zion 2
+[Sedans]
+animus|Animus
+arcturus|Arcturus
+asterope2|Asterope 2
+bogan|Bogan
+buffalo6|Buffalo 6
+chavosxs|Chavos XS
+cometretro|Comet Retro
+dominatorbuggy|Dominator Buggy
+dominatorclassic|Dominator Classic
+emperor|Emperor
+greta|Greta
+grouse|Grouse
+impaler5|Impaler 5
+intruder|Intruder
+jugular|Jugular
+lowline|Lowline
+mambagt|Mamba GT
+meritlx|Merit LX
+parkland|Parkland
+patriot3|Patriot 3
+pmp700|PMP 700
+primo|Primo
+schafters|Schafter S
+schutzen|Schutzen
+sentinelclassic2|Sentinel Classic 2
+stallion|Stallion
+stanier|Stanier
+stanierg2|Stanier G2
+tailgater2|Tailgater 2
+transgressor|Transgressor
+vstr|V-STR
+willard|Willard
+woodland|Woodland
+wymankitcar|Wyman Kit Car
+[Compacts]
+akane|Akane
+blista2|Blista 2
+feroci|Feroci
+raiden|Raiden
+[SUVs]
+aleutian|Aleutian
+allander|Allander
+astron|Astron
+baller2|Baller 2
+baller8|Baller 8
+cavalcade3|Cavalcade 3
+dorado|Dorado
+granger|Granger
+granger3600lx|Granger 3600LX
+gresleyxt|Gresley XT
+hellion|Hellion
+jubilee|Jubilee
+landstalker2|Landstalker 2
+marshall|Marshall
+mesa|Mesa
+montagnexl|Montagne XL
+reblagts|Rebla GTS
+toros|Toros
+xls|XLS
+[Pickups]
+bison|Bison
+bison4|Bison 4
+bison900|Bison 900
+bison3800|Bison 3800
+bobcatxl|Bobcat XL
+caracara4x4|Caracara 4x4
+contender|Contender
+crawler|Crawler
+declasse500|Declasse 500
+dubsta|Dubsta
+ganado|Ganado
+kamacho|Kamacho
+montagnepu|Montagne Pickup
+picador|Picador
+rancher|Rancher
+rebel|Rebel
+reclaimer|Reclaimer
+reclaimerclassic|Reclaimer Classic
+riata|Riata
+riataclassic|Riata Classic
+sandking_4dr|Sandking 4-Door
+sandkingxt|Sandking XT
+walton|Walton
+yosemite1500|Yosemite 1500
+[Off-Road]
+bandito|Bandito
+bfinjection4|BF Injection 4
+blazer4|Blazer 4
+guardiantx2|Guardian TX2
+outlaw|Outlaw|big
+swamp|Swamp
+[Vans]
+boxville|Boxville|big
+burrito|Burrito
+journey|Journey|big
+minivan|Minivan
+moocher|Moocher|big
+rumpo|Rumpo
+shifter|Shifter
+shuttle|Shuttle
+speedo|Speedo
+spritz|Spritz
+taco|Taco Van|big
+vivanite|Vivanite
+youga2|Youga 2
+yougaxl|Youga XL
+[Motorcycles]
+alvinov1|Alvino V1
+avarus|Avarus
+carbonrs|Carbon RS
+cliffhanger|Cliffhanger
+double|Double-T
+eboost|E-Boost
+enduro|Enduro
+esskey|Esskey
+fcr|FCR
+lectro|Lectro
+manchez|Manchez
+nightblade2|Nightblade 2
+nimbe|Nimbe
+pulsebike|Pulse Bike
+ragno|Ragno
+sanchez|Sanchez
+sfb1000|SFB 1000
+sovereign107|Sovereign 107
+zombieb|Zombie B
+[Bicycles]
+aphid|Aphid
+bmx|BMX
+cruiser|Cruiser
+crusher|Crusher
+erode|Erode
+lombike|Lombike
+scorcher|Scorcher
+tribike|Tri-Bike
+[Helicopters]
+annihilator|Annihilator|big
+buzzard|Buzzard|big
+cargobob|Cargobob|big
+crake|Crake|big
+dzy80|DZY 80|big
+dzy200|DZY 200|big
+maverick|Maverick|big
+polmav|Police Maverick|big
+seasparrow|Sea Sparrow|big
+supervolito|SuperVolito|big
+swift|Swift|big
+valkyrie|Valkyrie|big
+volatus|Volatus|big
+[Planes]
+216cstreamer|216C Streamer|big
+dodo|Dodo|big
+duster|Duster|big
+duster2|Duster 2|big
+jet|Jet|big
+jet2|Jet 2|big
+lazer|Lazer|big
+mallard|Mallard|big
+mammatus|Mammatus|big
+nimbus|Nimbus|big
+shamal|Shamal|big
+[Boats]
+airgator|Airboat|big
+azure|Azure|big
+blade500|Blade 500|big
+bombora|Bombora|big
+calder|Calder|big
+clarion|Clarion|big
+coastguard|Coast Guard|big
+cretacean|Cretacean|big
+dibnah|Dibnah|big
+dinghy|Dinghy|big
+flatdeck|Flatdeck|big
+fortune|Fortune|big
+hemming|Hemming|big
+inflatableflamingo|Inflatable Flamingo|big
+inflatabletowring|Inflatable Tow Ring|big
+jetmax|Jetmax|big
+kayak|Kayak|big
+lurepredator|Lure Predator|big
+marquis|Marquis|big
+nepa|Nepa|big
+pontoon|Pontoon|big
+rhode|Rhode|big
+seacab|Sea Cab|big
+seaenchantress|Sea Enchantress|big
+seashark|Seashark|big
+sedna|Sedna|big
+shasa|Shasa|big
+skivvy|Skivvy|big
+speeder700gt|Speeder 700 GT|big
+squalo|Squalo|big
+tao|Tao|big
+torlan|Torlan|big
+yakuruna|Yakuruna|big
+[Emergency and Military]
+ambulance|Ambulance
+ambulance2|Ambulance 2|big
+firetruk2|Fire Truck|big
+riot|Riot|big
+apc|APC
+rhino|Rhino
+ridgway|Ridgway
+[Trucks and Buses]
+benson|Benson|big
+biff|Biff|big
+brigade|Brigade|big
+hauler|Hauler|big
+iota|Iota|big
+mb210|MB 210|big
+mule|Mule|big
+packer|Packer|big
+phantom3|Phantom 3|big
+stockade|Stockade|big
+wastelander|Wastelander|big
+airbus|Airport Bus|big
+bus2|Bus|big
+coach|Coach|big
+rentalbus|Rental Bus|big
+trotter|Trotter|big
+[Industrial]
+bison1800|Bison 1800
+blast|Blast|big
+bulldozer|Bulldozer|big
+crane|Crane|big
+digger|Digger|big
+dump|Dump|big
+muckspreader|Muck Spreader|big
+rubble|Rubble|big
+tiptruck|Tip Truck|big
+verus|Verus
+[Utility]
+airtug|Airtug
+caddy|Caddy
+caddy2|Caddy 2
+forklift|Forklift
+furrowtc2350|Furrow TC2350
+mobilityscooter|Mobility Scooter
+ripley|Ripley
+spreader|Spreader
+sprayer|Sprayer
+telehandler|Telehandler
+towtruck|Tow Truck|big
+tractor2|Tractor 2
+voyager|Voyager
+wheelchair|Wheelchair
+[Trailers]
+baletrailer|Bale Trailer|trailer
+freighttrailer|Freight Trailer|trailer
+graintrailer|Grain Trailer|trailer
+quadtrailer|Quad Trailer|trailer
+trailers|Semi Trailer|trailer
+traileradvert|Advert Trailer|trailer
+trailerbaggage1|Baggage Trailer 1|trailer
+trailerbaggage2|Baggage Trailer 2|trailer
+trailerboats1|Boat Trailer 1|trailer
+trailerboats2|Boat Trailer 2|trailer
+trailerboats3|Boat Trailer 3|trailer
+trailerboats4|Boat Trailer 4|trailer
+trailerboats5|Boat Trailer 5|trailer
+trailerbox|Box Trailer|trailer
+trailercar|Car Trailer|trailer
+trailerfood|Food Trailer|trailer
+trailerfuel|Fuel Trailer|trailer
+trailergenerator|Generator Trailer|trailer
+trailergooseneck|Gooseneck Trailer|trailer
+trailerjetfuel|Jet Fuel Trailer|trailer
+trailerlivestock|Livestock Trailer|trailer
+trailermotorbike|Motorbike Trailer|trailer
+trailersmall|Small Trailer|trailer
+trailersmoker|Smoker Trailer|trailer
+trailertip|Tipper Trailer|trailer
+traileruld1|ULD Trailer 1|trailer
+traileruld2|ULD Trailer 2|trailer
+trailerwyman|Wyman Trailer|trailer

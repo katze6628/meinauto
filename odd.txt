@@ -1,0 +1,121 @@
+# The list: one vehicle a line.   name in the game's data | what it is (under 40 characters) | model, for a plain one | far or seatless
+# No model: a one-off version, looked up by its name in tools/hidden.h (model and complete parts list).
+# far: 14 m ahead instead of 6. seatless: also far, and never put the player in it.
+# `python3 -I odd.py` checks every line and makes odd.h. A description says only what a source says (README, Sources).
+# "The game's ... set": the set the game itself files it under.
+
+[Scooters and a wheelchair]
+Boomazoom | A plain mobility scooter | mobilityscooter
+Donk Boomazoom | Mobility scooter on oversized wheels
+Lowrider Boomazoom | Mobility scooter as a lowrider
+Speedy Boomazoom | Tuned for racing, a few parts missing | =Speedy Boomazoom 0
+Nugget Boomazoom | A gold one
+Seashell Boomazoom | Seashells, on big tyres
+Independence Boomazoom | Dressed in the flag
+Spec Ops Boomazoom | Mobility scooter goes to war
+Yesteryear Boomazoom | The game's Leonida Man set
+Wheelchair | An actual wheelchair, 100 kg | wheelchair | seatless
+
+[Golf carts]
+Golfer | A golf cart built as a hot rod | golfcarthotrod
+Brimstone Golfer | A tiny hot rod golf cart
+Donk Caddy | Lifted, on huge wheels
+Lowrider Caddy | Golf cart as a lowrider
+Partytime Caddy | Trails balloons
+Celebration Caddy | Covered in balloons
+Punk Putter Caddy | Golf cart on oversized wheels
+Glamor Caddy | A gold golf cart
+Pink Champagne Caddy | Pink, with a tinted windscreen
+Sweet Land Caddy | Stars and stripes
+Camo Caddy | Jungle camouflage and flags
+Tactical Caddy | An off-road golf cart
+Swampy Sal's Caddy | Built for the swamp
+Cellerica Caddy | The game's Leonida Man set
+
+[Leonida Man]
+Ghosts Exposed Parkland | A ghost hunters' wagon
+Flamingo Bobcat | Pickup full of lawn flamingos
+Preacher's Moocher | Slogans about the apocalypse | | far
+Truther Burrito | From a conspiracy theorist's house
+Busted Cheater Rebel | A vandalised pickup
+DIY Chavos | A homemade paint job
+Monster Futo | A little Futo on fat tyres
+Donk Verus | Quad bike on oversized wheels
+Big Cat Furia | A supercar from the Leonida Man set
+Beer Nuts Yosemite | The one with truck nuts
+Finns Reclaimer | Found by Finns Diner
+Berserker Sanchez | Dirt bike in red and black
+Black Dragon Maverick | Helicopter with a dragon on it | | far
+Black Dragon Mallard | One-seat plane with a dragon on it | | far
+
+[Food on wheels]
+Cherry Popper Boxville | A dessert shop's van | | far
+Cousin Carlo's Akane | The pizza delivery car
+Fruit Outlet Walton | A fruit stand's rolling sign
+Red Apple Orchard Rancher | An orchard's pickup
+Shrimp and Save Shifter | A restaurant's van
+Smush! Ganado | A faded juice bar's pickup
+Gator Shack Bison | A gator restaurant's delivery car
+Taco Van | The taco truck | taco | far
+
+[Art on wheels]
+Acid Youga | A hand-painted van
+Circles of Hell Youga | Van with heavy metal artwork
+Elven Queen Youga | Van with fantasy artwork
+King of Swing Youga | Van in bright flowers
+Third Eye Youga | From a psychic's street
+Interdimensional Youga | The game's Fine Art set
+Tropic Dawn Youga | A hand-painted van
+Love Fist Youga | Painted for the band Love Fist
+Tap-Tap Walton | Covered in folk art
+Flower Child Woodland | Wagon in hippie art and stickers
+Flower Powered Rancher | The game's Fine Art set
+Trippin' Picador | The game's Fine Art set
+Splattered Vitello | A supercar splashed with paint
+Pop Art Cypher | The game's Fine Art set
+Ahol Blista | Painted by a street artist
+Anime Akane | Wrapped in anime stickers
+
+[Donks and lowriders]
+Pink Gin Tulip | A bright pink donk
+Blue Silk Walton | Pearl and gold, on huge wheels
+Charred Toros | An SUV as a donk
+Bourbon Windsor | A luxury convertible as a donk
+Peppermint Stanier | Sedan on oversized pearl wheels
+Sunrise Emperor | The game's Lowriders set
+Teniente Manana | The game's Lowriders set
+Cereza Manana | The game's Lowriders set
+
+[Wrecks and monsters]
+Apocalypse Stallion | The game's Demolition Derby set
+Gravekeeper Walton | A ghoulish pickup
+Trash Rebel | A reinforced pickup
+Cheshire Rebel | The game's Demolition Derby set
+Thirsty Grouse | The game's Demolition Derby set
+Getaway Grouse | The game's Demolition Derby set
+Pig Police '95 Impaler SZ | Pig ears and a light bar on the roof | =Pig Police '95 Impaler SZ 8
+Beer Monster Marshall | A beer brand's monster truck | | far
+Venomous Marshall | A brightly painted monster truck | | far
+Swamp Blaster | Weighs 5 tonnes | swamp | far
+Wastelander | An off-road truck, 5.8 tonnes | wastelander | far
+
+[Shouldn't be on the road]
+Forklift | 4 tonnes | forklift
+Airtug | An airport tug | airtug
+Ripley | 50 tonnes in the files | ripley | far
+Bulldozer | 21 tonnes | bulldozer | far
+Excavator | 22 tonnes | digger | far
+Crane | 70 tonnes | crane | far
+Telehandler | 12 tonnes | telehandler | far
+Rhino | A tank, 53 tonnes | rhino | far
+LomBike | A rental bike | lombike
+Airboat | Better on water | airgator | far
+Inflatable Flamingo | The game has a cheat for it too | inflatableflamingo | seatless
+Kayak | Better on water, 190 kg | kayak | far
+Bogskimmer Sea Sparrow | Little helicopter in swamp paint | | far
+
+[Found in the game's files]
+Inflatable Tow Ring | 120 kg, no engine in the files | inflatabletowring | seatless
+Pulse Bike | A motorbike with 2 gears | pulsebike
+DZY 200 | Filed as a helicopter. Weighs 2 kg | dzy200 | seatless
+DZY 80 | Filed as a helicopter too | dzy80 | seatless
