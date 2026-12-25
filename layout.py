@@ -8,7 +8,7 @@ from phonekit import App, look, ui
 from phonekit.ui import LP, bind_text, image, label, list_view, stack
 
 ODD = odd.load(); N = sum(len(v) for _, v in ODD)
-app = App(name='Mein Auto', slug='meinauto', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.1.0',
+app = App(name='Mein Auto', slug='meinauto', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.1.1',
           author=os.environ.get('APP_AUTHOR', ''), description='The oddest vehicles in Leonida, delivered in front of you', **look.app_args())
 look.use(app, {0: 'Mein Auto', 1: 'Mein Auto'})
 status, title = app.text('status'), app.text('title')
@@ -17,7 +17,7 @@ LOGO = app.picture(icon.badge(256), 256)
 
 def state(rows, s, t): return {'rows': len(rows), 'texts': {status: s, title: t, **{k: v for i, (a, b) in enumerate(rows) for k, v in ((ui.RowPaths(i).title, a), (ui.RowPaths(i).subtitle, b))}}}
 HOME = [('Surprise me', "One you haven't had yet, if there is one"), ('The same again', 'Donk Boomazoom')] + [(g, "%d, you've had %d" % (len(v), (i * 3) % 5)) for i, (g, v) in enumerate(ODD)] + [
-    ('Favorites', '4. Press Left on a vehicle to add it'), ('Search', ' '), ('Take the last one away', ' '), ('What works on this console', '18 of %d worked so far' % N), ('Get in right away', 'Off'), ('Take the last one away for a new one', 'On')]
+    ('Favorites', '4. Press Left on a vehicle to add it'), ('Search', ' '), ('Take the last one away', ' '), ('What works on this console', '18 of %d worked so far' % N), ('Get in right away', 'Off'), ('Take the last one away for a new one', 'On'), ('Credits', ' ')]
 CARTS = [(v[0], ('Favorite. ' if i == 4 else '') + ('Works. ' if i in (2, 4) else '') + v[1]) for i, v in enumerate(ODD[1][1])]
 TRY = [('Stop', '23 tried, 21 of them worked'), ('Works', '21 of %d' % N), ("Didn't work", '2. Press to see which'), ('Forget these results', 'Your favorites stay')]
 PREVIEW_STATES = {'home': state(HOME, 'Donk Boomazoom is just ahead of you', 'What shall it be?'), 'list': state(CARTS, 'Bringing Celebration Caddy...', 'Golf carts (%d)' % len(CARTS)),

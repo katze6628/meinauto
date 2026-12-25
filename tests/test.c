@@ -306,6 +306,7 @@ int main(void) {
     home(); pick("What works on this console"); desktop_advance(500); pick("Forget these results"); desktop_advance(500); pick("Press again to forget it"); desktop_advance(500); assert(!strncmp(under("Works"), "0 of", 4));
     list("Favorites"); assert(S->row_count == 1);
     for (int g = 0; g < NGROUPS_ODD; g++) { list(GROUPS[g].name); assert(S->row_count == GROUPS[g].count && S->row_count <= 24); }
+    home(); pick("Credits"); desktop_advance(500); assert(!strcmp(S->rows[0].title, "Based on Save Garage by NotHGM"));
     printf("ok: %d vehicles, %d deliveries\n", NODD, creates);
     return 0;
 }

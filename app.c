@@ -14,9 +14,9 @@
 #define ROWS 24
 #define SETTLE_S 0.35      // new rows take a few frames to show: until then a press would mean the old ones
 #define LOOK_S 2.5         // trying them all: how long each one stays
-enum { AT_HOME, AT_LIST, AT_TRY, NPLACES };
+enum { AT_HOME, AT_LIST, AT_TRY, AT_CREDITS, NPLACES };
 enum { DO_NOTHING = -1, DO_SURPRISE = 1000, DO_AGAIN, DO_FAVORITES, DO_SEARCH, DO_TRY, DO_GET_IN, DO_REPLACE, DO_REMOVE,
-       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_GROUP = 2000 };
+       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_CREDITS, DO_GROUP = 2000 };
 // What this console showed about each one. It goes into seen.txt by name.
 enum mark { NEW, WORKS, PARTLY, REFUSED, NOT_LOADED, NOT_SEEN, UNFINISHED, NMARKS };
 static const char *const MARKS[NMARKS] = {"", "Works", "Works, not every part", "The game refused it", "Didn't load", "Didn't turn up", "Never finished last time"};
@@ -77,6 +77,14 @@ static void draw(void) {
         phone_text(TXT_TITLE, g_title);
         for (int i = 0; i < g_n; i++) item(g_view[i]);
         if (!g_n) row(DO_NOTHING, "Nothing here yet", " ");
+    } else if (g_at == AT_CREDITS) {
+        phone_text(TXT_TITLE, "Credits");
+        row(DO_NOTHING, "Based on Save Garage by NotHGM", "(https://github.com/NotHGM/save-garage)");
+        row(DO_NOTHING, "A changed version, not the official one", "Only its lists of parts. NotHGM doesn't make or support this");
+        row(DO_NOTHING, "FruitBasket by Nick's Works", "What this app runs on");
+        row(DO_NOTHING, "XeMo, 0x6162", "The names of the vehicles' models");
+        row(DO_NOTHING, "OpenLeonidaLoader, AlexZero", "How the game makes a vehicle");
+        row(DO_NOTHING, "GPL-3.0", "Not affiliated with Rockstar Games, Take-Two or Sony");
     } else if (g_at == AT_TRY) {
         int good = count(0, NODD, works), bad = count(0, NODD, failed);
         phone_text(TXT_TITLE, "What works on this console");
@@ -101,6 +109,7 @@ static void draw(void) {
         snprintf(b, sizeof b, "%d of %d worked so far", count(0, NODD, works), NODD); row(DO_TRY, "What works on this console", b);
         row(DO_GET_IN, "Get in right away", g_get_in ? "On" : "Off");
         row(DO_REPLACE, "Take the last one away for a new one", g_replace ? "On" : "Off");
+        row(DO_CREDITS, "Credits", " ");
     }
 }
 // More rows at once, fewer only when the selector has moved: it never stands on a row that's gone.
@@ -217,7 +226,7 @@ static void press(int r) {
     if (r < 0 || r >= g_rows || g_settle) return;
     int w = g_what[r]; g_row_at[g_at] = r;
     if (w != DO_TRY_CLEAR) g_clear_sure = 0;
-    if (g_try.on && (w < DO_GROUP) && w != DO_TRY_STOP && w != DO_TRY && w != DO_FAVORITES && w != DO_TRY_FAILED) { if (w != DO_NOTHING) status("Trying them out. Stop that first"); return; }
+    if (g_try.on && (w < DO_GROUP) && w != DO_TRY_STOP && w != DO_TRY && w != DO_FAVORITES && w != DO_TRY_FAILED && w != DO_CREDITS) { if (w != DO_NOTHING) status("Trying them out. Stop that first"); return; }
     if (w >= 0 && w < NODD) { start(w); return; }
     if (w >= DO_GROUP) { int g = w - DO_GROUP; g_n = 0; for (int i = 0; i < GROUPS[g].count; i++) g_view[g_n++] = GROUPS[g].first + i; open_list(GROUPS[g].name, "Cross brings it, Left makes it a favorite"); return; }
     switch (w) {
@@ -227,6 +236,7 @@ static void press(int r) {
     case DO_SEARCH: g_typing = 1; if (phone_text_input("Find a vehicle", "", 24)) { g_typing = 0; status("Couldn't open the keyboard"); } break;
     case DO_REMOVE: start(-1); break;
     case DO_TRY: enter(AT_TRY); break;
+    case DO_CREDITS: enter(AT_CREDITS); break;
     case DO_GET_IN: g_get_in = !g_get_in; phone_pref_set_int("get_in", g_get_in); redraw(); break;
     case DO_REPLACE: g_replace = !g_replace; phone_pref_set_int("replace", g_replace); redraw(); break;
     case DO_TRY_NEW: try_start(0); break;
