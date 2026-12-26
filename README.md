@@ -9,7 +9,16 @@ A spawner for the iFruit phone in GTA VI with only the oddest vehicles, made wit
 
 "Works" means: the game made the vehicle, the app found it in the world and every part on its list went on. "Works, not every part": it's there, but some parts didn't go on. It says nothing about how well it drives.
 
-> **Where it stands: 0.1.1 has not run on a console yet.** On a PC, against a stand-in for the game, everything passes. The delivery code and the way one-off versions are put together come from Mechanic, where both worked on a PS5. Which of these 98 work isn't known until you try them. Save by hand first, story mode only.
+> **Where it stands: 0.2.0.** Spawning (0.1.1) works on a PS5. *Make it your own* has not run on a console yet: on a PC, against a stand-in for the game's script engine, it passes. Save by hand first, story mode only.
+
+## Make it your own (experimental)
+
+Registers the vehicle you're sitting in as Jason's or Lucia's personal vehicle, by asking the game's story to do it itself. That skips Moses' garage and Pay 'n' Spray, and what those check beforehand. Whether the story takes every vehicle isn't known: not for a scooter, a boat, a helicopter or a tank.
+
+- **Check first** only reads. It compares the script engine, the story's scripts and its vehicle service with what this was made for, and shows what it found. If anything differs, it stops there and nothing is called
+- **Register the one you're in** shows up once that's all there. It only says it's yours when the story itself names your vehicle, both in the garage and as the one it keeps track of
+- The vehicle you have now can leave your garage: the people who worked this out warn for that
+- If it says it went wrong: don't save, restart the game
 
 ## Good to know
 
@@ -33,6 +42,7 @@ FruitBasket 0.3.6 or newer, and GTA VI PPSA38500 version 01.002.001. On any othe
   This is a modified version of its vehicle lists, not the official Save Garage, and NotHGM doesn't make, check or support it. Its terms are in [NOTICE-save-garage](NOTICE-save-garage). The lists were collected by DKSus17, someasshole, XenoKing, SaveRift and others: see its CREDITS.md. Changed: only names, models and part lists, written as C
 - The sets: [GTA 6 Pros](https://www.gta6pros.com/vehicles/standouts) and [GTA Playbook](https://gtaplaybook.com/gta6/answers/standout-vehicles/), which agree
 - What they look like: those two, [Tracker.gg](https://tracker.gg/gta6/map/standout-vehicles) and [Game Checklists](https://game-checklists.com/gta6/standout-vehicles-checklist/). Where they disagree or say nothing, the app only names the set
+- Registering a vehicle: which script functions, in which order, from the personal-vehicle registration of ScriptHook VI (modpapi) as found in [VIctoryTrainer](https://github.com/Keel62155/VIctoryTrainer) (GPL-3.0), which has the PS5 addresses of the script engine too, and [Kerosene](https://github.com/ACDevkit/Kerosene/pull/419) (MIT). `own.c` and `cave/own.c` are written for this app
 - The vehicle creation request, and how parts and paint are fitted: [OpenLeonidaLoader](https://github.com/bizkut/OpenLeonidaLoader), a reconstruction of AlexZero's LeonidaLoader
 
 XeMo asks projects that use their work to give credit, stay open source in a public repository and never be sold. Please keep to that.
@@ -44,4 +54,4 @@ GPL-3.0 ([LICENSE](LICENSE)). Not affiliated with Rockstar Games, Take-Two or So
     make test        # on a PC: python3 with numpy and Pillow, a C compiler
     make release     # needs the PS5 payload SDK in PS5_PAYLOAD_SDK
 
-`odd.txt` is the list, `app.c` the menu, `spawn.c` the delivery, `tune.c` the parts, `cave/cave.c` the 2.7 KB that run in the game.
+`odd.txt` is the list, `app.c` the menu, `spawn.c` the delivery, `tune.c` the parts, `own.c` the registration, and `cave/` what runs in the game.

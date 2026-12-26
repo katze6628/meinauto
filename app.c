@@ -10,13 +10,14 @@
 #include "app_gen.h"
 #include "spawn.h"
 #include "odd.h"
+#include "own.h"
 
 #define ROWS 24
 #define SETTLE_S 0.35      // new rows take a few frames to show: until then a press would mean the old ones
 #define LOOK_S 2.5         // trying them all: how long each one stays
-enum { AT_HOME, AT_LIST, AT_TRY, AT_CREDITS, NPLACES };
+enum { AT_HOME, AT_LIST, AT_TRY, AT_CREDITS, AT_OWN, NPLACES };
 enum { DO_NOTHING = -1, DO_SURPRISE = 1000, DO_AGAIN, DO_FAVORITES, DO_SEARCH, DO_TRY, DO_GET_IN, DO_REPLACE, DO_REMOVE,
-       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_CREDITS, DO_GROUP = 2000 };
+       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_CREDITS, DO_OWN, DO_OWN_CHECK, DO_OWN_REGISTER, DO_GROUP = 2000 };
 // What this console showed about each one. It goes into seen.txt by name.
 enum mark { NEW, WORKS, PARTLY, REFUSED, NOT_LOADED, NOT_SEEN, UNFINISHED, NMARKS };
 static const char *const MARKS[NMARKS] = {"", "Works", "Works, not every part", "The game refused it", "Didn't load", "Didn't turn up", "Never finished last time"};
@@ -28,6 +29,8 @@ static int g_view[NODD], g_n; static char g_title[48];
 static int g_get_in, g_replace, g_again = -1;
 static struct { int busy, id, item, removing, game; double since; struct spawn_job job; } g_order;
 static struct { int on, stop, all, done, good; uint8_t tried[NODD]; double next; } g_try;
+
+static struct { int busy, sure, ready_pid; struct own_job job; } g_own;
 
 // ---- what we know, on disk ----
 static void path(char *p, size_t n, const char *ext) { snprintf(p, n, "%s/seen.txt%s", phone_dir(), ext); }
@@ -77,6 +80,12 @@ static void draw(void) {
         phone_text(TXT_TITLE, g_title);
         for (int i = 0; i < g_n; i++) item(g_view[i]);
         if (!g_n) row(DO_NOTHING, "Nothing here yet", " ");
+    } else if (g_at == AT_OWN) {
+        phone_text(TXT_TITLE, "Make it your own (experimental)");
+        row(DO_OWN_CHECK, g_own.busy ? "Busy..." : "Check first", "Only looks. Changes nothing in the game");
+        if (g_own.ready_pid && g_own.ready_pid == phone_game_pid())
+            row(DO_OWN_REGISTER, g_own.sure ? "Press again to register it" : "Register the one you're in", g_own.sure ? "The one you have now can leave the garage. Saved?" : "Save the game yourself first");
+        for (int i = 0; !g_own.busy && i < g_own.job.lines; i++) row(DO_NOTHING, g_own.job.line[i][0], g_own.job.line[i][1]);
     } else if (g_at == AT_CREDITS) {
         phone_text(TXT_TITLE, "Credits");
         row(DO_NOTHING, "Based on Save Garage by NotHGM", "(https://github.com/NotHGM/save-garage)");
@@ -84,6 +93,7 @@ static void draw(void) {
         row(DO_NOTHING, "FruitBasket by Nick's Works", "What this app runs on");
         row(DO_NOTHING, "XeMo, 0x6162", "The names of the vehicles' models");
         row(DO_NOTHING, "OpenLeonidaLoader, AlexZero", "How the game makes a vehicle");
+        row(DO_NOTHING, "ScriptHook VI, VIctoryTrainer, Kerosene", "How the story registers a vehicle");
         row(DO_NOTHING, "GPL-3.0", "Not affiliated with Rockstar Games, Take-Two or Sony");
     } else if (g_at == AT_TRY) {
         int good = count(0, NODD, works), bad = count(0, NODD, failed);
@@ -105,6 +115,7 @@ static void draw(void) {
         }
         snprintf(b, sizeof b, "%d. Press Left on a vehicle to add it", count(0, NODD, is_favorite)); row(DO_FAVORITES, "Favorites", b);
         row(DO_SEARCH, "Search", " ");
+        row(DO_OWN, "Make it your own", "Register the vehicle you're in. Experimental");
         row(DO_REMOVE, "Take the last one away", " ");
         snprintf(b, sizeof b, "%d of %d worked so far", count(0, NODD, works), NODD); row(DO_TRY, "What works on this console", b);
         row(DO_GET_IN, "Get in right away", g_get_in ? "On" : "Off");
@@ -125,7 +136,7 @@ static void settle(double now) {
     if (g_shown != g_rows) phone_list_count(0, g_shown = g_rows);
     phone_list_focus(0, g_focus);
 }
-static void go(int at) { g_at = at; g_opened = phone_now(); g_clear_sure = 0; draw(); show(g_row_at[at]); if (at != AT_HOME) phone_page(1); }
+static void go(int at) { g_at = at; g_opened = phone_now(); g_clear_sure = 0; g_own.sure = 0; draw(); show(g_row_at[at]); if (at != AT_HOME) phone_page(1); }
 static void enter(int at) { g_row_at[at] = 0; go(at); }
 static void redraw(void) { int n = g_rows; draw(); if (g_rows != n) show(g_focus); }
 static void open_list(const char *name, const char *hint) { snprintf(g_title, sizeof g_title, "%s (%d)", name, g_n); if (!g_order.busy && !g_try.on) status(g_n ? hint : " "); enter(AT_LIST); }
@@ -184,8 +195,35 @@ static void done(void *result, int st, void *arg) {
     } else statusf(why, name);
     redraw();
 }
+static void own_done(void *result, int st, void *arg) {
+    (void)result; (void)arg; g_own.busy = 0;
+    enum own_code c = st == PHONE_JOB_DONE ? g_own.job.code : OC_CANCELLED; const char *s = "Stopped";
+    switch (c) {
+    case OC_READY: g_own.ready_pid = phone_game_pid(); s = "Everything it needs is there"; break;
+    case OC_DONE: s = "The story says it's yours now"; break;
+    case OC_ALREADY: s = "It's already yours"; break;
+    case OC_NOT_CONFIRMED: s = "Asked, but the story didn't confirm it"; break;
+    case OC_NO_CAR: s = "Sit in the vehicle and stay in it"; break;
+    case OC_NOT_HERE: g_own.ready_pid = 0; s = "It can't be done here. See the list"; break;
+    case OC_BROKEN: g_own.ready_pid = 0; s = "Went wrong. Don't save, restart the game"; break;
+    case OC_AWAY: s = "Keep the phone out until it's done"; break;
+    case OC_NOT_READY: s = "The story isn't ready for it. Try again"; break;
+    case OC_WRONG_GAME: s = "This needs GTA VI 01.002.001"; break;
+    case OC_HOST: s = "Update FruitBasket, then restart the game"; break;
+    case OC_CANCELLED: break;
+    }
+    status(s); redraw();
+}
+static void own_start(enum own_op op) {
+    if (g_own.busy) return;
+    if (g_order.busy) { status("Wait for the vehicle first"); return; }
+    g_own.sure = 0; g_own.job.op = op; g_own.job.code = OC_CANCELLED; g_own.job.lines = 0;
+    g_own.busy = phone_job(own_run, &g_own.job, own_done) > 0;
+    status(!g_own.busy ? "Couldn't start. Try again" : op == OWN_JOB_CHECK ? "Checking..." : "Registering it. Stay in it..."); redraw();
+}
 static int start(int i) {                        // i: which one, -1: take the last one away
     if (g_order.busy) return 0;
+    if (g_own.busy) { status("Wait until that's done"); return 0; }
     struct spawn_job *j = &g_order.job; char b[96];
     memset(j, 0, sizeof *j); j->code = SP_CANCELLED; j->op = i < 0 ? SPAWN_DELETE : SPAWN_VEHICLE;
     if (i >= 0) {
@@ -208,7 +246,7 @@ static void surprise(void) {
 
 // ---- trying them all ----
 static void try_start(int all) {
-    if (g_order.busy) return;
+    if (g_order.busy || g_own.busy) return;
     memset(&g_try, 0, sizeof g_try); g_try.on = 1; g_try.all = all;
     status("Stand somewhere open and keep the phone out"); g_try.next = phone_now() + 2; enter(AT_TRY);
 }
@@ -226,6 +264,7 @@ static void press(int r) {
     if (r < 0 || r >= g_rows || g_settle) return;
     int w = g_what[r]; g_row_at[g_at] = r;
     if (w != DO_TRY_CLEAR) g_clear_sure = 0;
+    if (w != DO_OWN_REGISTER) g_own.sure = 0;
     if (g_try.on && (w < DO_GROUP) && w != DO_TRY_STOP && w != DO_TRY && w != DO_FAVORITES && w != DO_TRY_FAILED && w != DO_CREDITS) { if (w != DO_NOTHING) status("Trying them out. Stop that first"); return; }
     if (w >= 0 && w < NODD) { start(w); return; }
     if (w >= DO_GROUP) { int g = w - DO_GROUP; g_n = 0; for (int i = 0; i < GROUPS[g].count; i++) g_view[g_n++] = GROUPS[g].first + i; open_list(GROUPS[g].name, "Cross brings it, Left makes it a favorite"); return; }
@@ -237,6 +276,9 @@ static void press(int r) {
     case DO_REMOVE: start(-1); break;
     case DO_TRY: enter(AT_TRY); break;
     case DO_CREDITS: enter(AT_CREDITS); break;
+    case DO_OWN: enter(AT_OWN); break;
+    case DO_OWN_CHECK: own_start(OWN_JOB_CHECK); break;
+    case DO_OWN_REGISTER: if (g_own.busy) break; if (!g_own.sure) { g_own.sure = 1; redraw(); } else own_start(OWN_JOB_REGISTER); break;
     case DO_GET_IN: g_get_in = !g_get_in; phone_pref_set_int("get_in", g_get_in); redraw(); break;
     case DO_REPLACE: g_replace = !g_replace; phone_pref_set_int("replace", g_replace); redraw(); break;
     case DO_TRY_NEW: try_start(0); break;

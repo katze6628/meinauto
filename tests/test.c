@@ -306,6 +306,9 @@ int main(void) {
     home(); pick("What works on this console"); desktop_advance(500); pick("Forget these results"); desktop_advance(500); pick("Press again to forget it"); desktop_advance(500); assert(!strncmp(under("Works"), "0 of", 4));
     list("Favorites"); assert(S->row_count == 1);
     for (int g = 0; g < NGROUPS_ODD; g++) { list(GROUPS[g].name); assert(S->row_count == GROUPS[g].count && S->row_count <= 24); }
+    // making it your own: this stand-in has no script engine, so the check stops there and there's nothing to press (own_test.c has one)
+    home(); pick("Make it your own"); desktop_advance(500); assert(S->row_count >= 1 && row_of("Register the one you're in") < 0);
+    map(0x164c000, 0x5000); pick("Check first"); assert(!desktop_wait_jobs(5000)); desktop_advance(500); assert(says("It can't be done here") && has("The game's script engine", "Not the code") && row_of("Register the one you're in") < 0);
     home(); pick("Credits"); desktop_advance(500); assert(!strcmp(S->rows[0].title, "Based on Save Garage by NotHGM"));
     printf("ok: %d vehicles, %d deliveries\n", NODD, creates);
     return 0;
