@@ -9,7 +9,7 @@ A spawner for the iFruit phone in GTA VI with only the oddest vehicles, made wit
 
 "Works" means: the game made the vehicle, the app found it in the world and every part on its list went on. "Works, not every part": it's there, but some parts didn't go on. It says nothing about how well it drives.
 
-> **Where it stands: 0.3.0.** Spawning works on a PS5. *Make it your own* has not registered anything on a console yet: 0.2.0 and 0.2.1 found the script engine there, but not the story's script. 0.3.0 can write down how a garage in the game does it, to find out. That has only run on a PC so far, against a stand-in. Save by hand first, story mode only.
+> **Where it stands: 0.3.1.** Spawning works on a PS5, and so does the note-taking. *Make it your own* has not registered anything on a console yet. The notes showed why it never found the story: the game keeps its scripts from `0x80000000000` up, where FruitBasket reads nothing for an app. 0.3.1 has the game read them instead; that part has only run on a PC, against a stand-in laid out the same way. Save by hand first, story mode only.
 
 ## Make it your own (experimental)
 

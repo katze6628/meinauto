@@ -15,8 +15,9 @@ void fake_sc(void); void fake_enter(void); void fake_leave(void);
 #define F_SCRIPT_CALL ((uint64_t)&fake_sc)
 #define F_HEAP_ENTER ((uint64_t)&fake_enter)
 #define F_HEAP_LEAVE ((uint64_t)&fake_leave)
-static uint64_t store[16], store_rows[3 * 9]; static uint8_t store_bits[2];
-#define D_SCRIPTS ((uint64_t)store)
+#include "fbcode.h"
+static uint8_t ctl_block[0x1000];
+#define fb_ctl() ((uint64_t)ctl_block)
 static double clock_s;
 static int nap(unsigned us) { clock_s += us / 1e6; return usleep(100); }
 #define usleep nap
@@ -56,7 +57,7 @@ static void natives_in(void) {
 #define CAR0 0x77
 #define CAR1 0x9
 static uint8_t *prog[NPROGRAMS], *root, *other_root; static uint64_t statics[0x2000];
-static uint8_t th[2][0x100], inst[2][0x400]; static _Thread_local uint8_t tls_room[0x400];
+static uint64_t other_statics[4], *cur_statics = statics; static uint8_t th[2][0x100], inst[2][0x400]; static _Thread_local uint8_t tls_room[0x400];
 static uint8_t objs[8][0x200]; static int flip;
 static uint64_t *services, *manager;
 static uint32_t car_serial, in_use, tracked, who = JASON; static int lag, grants, finishes, calls_n, breaks, last_known = 1, moved, refuse_grant, in_native, stop_now, pid = 1, seated_in = 1;
@@ -74,6 +75,7 @@ static struct { volatile int state; uint64_t fn, a[16], r[3]; int n; uint32_t sc
 static void serve(void) {     // PLAYER_PED_ID, as FruitBasket hooks it
     uint64_t fs, t; __asm__("mov %%fs:0,%0" : "=r"(fs)); t = *(uint64_t *)(fs - 0x180);
     uint32_t id = *(uint32_t *)(*(uint64_t *)(t + 8) + 0x350);
+    *(uint32_t *)(ctl_block + FB_NC_SEEN + 4 * (id & 7)) = id;
     if (rq.state != 1 || (rq.script && rq.script != id)) return;
     rq.state = 2; in_native = 1; struct { uint64_t *a, *r; int n, p; } c = {rq.a, rq.r, rq.n, 0}; ((void (*)(void *))rq.fn)(&c); in_native = 0; rq.state = 3;
 }
@@ -89,7 +91,7 @@ static int garage;
 __attribute__((used, force_align_arg_pointer)) long vm_run(uint64_t t, uint64_t *f, uint32_t argc, uint64_t *a, uint64_t *ret, uint32_t retc) {
     uint8_t *state = (uint8_t *)(t + 0x10); uint8_t *p = (uint8_t *)f[1]; uint32_t at = (uint32_t)f[0];
     uint64_t fs; __asm__("mov %%fs:0,%0" : "=r"(fs)); assert(*(uint64_t *)(fs - 0x180) == t && *state == 1);
-    if (p == root || p == other_root) { assert(!heap_depth); if (p == root) { use(1, t, 0x1000, 0); use(1, t, 0x2000, 0); if (garage && !--garage) { use(0, t, 0x3b0999, 4242); use(2, t, 0x3b0aaa, 1); } } if (p == other_root) serve();       /* the story itself never makes the hooked call */ *state = 2; return 0x1234; }
+    if (p == root || p == other_root) { assert(!heap_depth); if (p == root) { use(1, t, 0x1000, 0); use(1, t, 0x2000, 0); if (garage && !--garage) { use(0, t, 0x3b0999, 4242); use(2, t, 0x3b0aaa, 1); } } serve(); *state = 2; return 0x1234; }
     assert(!in_native && heap_depth == 1 && t == (uint64_t)th[0]); calls_n++;
     if (breaks && --breaks == 0) { *state = 3; return 0; }
 #define IS(P, A, N, R) (p == prog[P] && at == (A) && (assert(argc == (N) && retc == (R)), 1))
@@ -109,15 +111,16 @@ __attribute__((used, force_align_arg_pointer)) long vm_run(uint64_t t, uint64_t 
     move(); *state = 2; return 0;
 }
 static void *scripts(void *x) {      // the game's script thread: two scripts, each once a frame
-    (void)x; tls_room[0] = 1; memcpy(tls_room + 0x40, &(uint64_t[3]){(uint64_t)inst[0], 0x1234, (uint64_t)inst[1]}, 24);
+    (void)x; tls_room[0] = 1;
     long (*sc)(void *, void *, uint32_t, uint64_t *, uint64_t *, uint32_t) = (void *)fake_sc;
     while (!stop_now) {
-        for (int i = 1; i >= 0; i--) { uint64_t f[2] = {0x40, (uint64_t)(i ? other_root : root)}; th[i][0x10] = 1; long r = sc(th[i], f, 0, NULL, NULL, 0); assert(r == 0x1234 && th[i][0x10] == 2 && !heap_depth); }
+        for (int i = 1; i >= 0; i--) { uint64_t f[2] = {0x40, (uint64_t)(i ? other_root : root)}; set64(th[0], 8, (uint64_t)inst[i]); set64(th[0], 0x18, (uint64_t)(i ? other_statics : cur_statics)); set64(th[0], 0x20, (uint64_t)(i ? other_root : root)); th[0][0x10] = 1; long r = sc(th[0], f, 0, NULL, NULL, 0); assert(r == 0x1234 && th[0][0x10] == 2 && !heap_depth); }
         usleep(100);
     }
     return NULL;
 }
-static uint8_t *program(uint32_t name, uint32_t len, int types) { uint8_t *p = calloc(1, 0x200); set32(p, 0x10, name); p[0x18] = 111; set64(p, 0x30, (uint64_t)calloc(types, 0x88)); set64(p, 0xe8, (uint64_t)calloc(1, len)); set32(p, 0xf8, len); return p; }
+static void *gpu(size_t n) { static uint64_t at = 0x80400000000ull; void *p = mmap((void *)at, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0); assert(p == (void *)at); at += (n + 0x1fffff) & ~0x1fffffull; return p; }
+static uint8_t *program(uint32_t name, uint32_t len, int types) { uint8_t *p = gpu(0x200); set32(p, 0x10, name); p[0x18] = 111; set64(p, 0x30, (uint64_t)gpu(types * 0x88)); set64(p, 0xe8, (uint64_t)gpu(len)); set32(p, 0xf8, len); return p; }
 static void before(int p, uint32_t at, uint16_t v) { uint64_t c; memcpy(&c, prog[p] + 0xe8, 8); memcpy((void *)(c + at - 2), &v, 2); }
 
 // ---- the SDK and spawn.c ----
@@ -130,10 +133,10 @@ int phone_game_pid(void) { return pid; }
 double phone_now(void) { return clock_s += 0.001; }
 #include <stdarg.h>
 void phone_log(const char *f, ...) { if (!getenv("V")) return; va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
-int phone_game_read(uint64_t at, void *b, uint32_t n) { struct iovec l = {b, n}, r = {(void *)at, n}; return process_vm_readv(getpid(), &l, 1, &r, 1, 0) == (ssize_t)n ? PHONE_GAME_OK : PHONE_GAME_FAULT; }
+int phone_game_read(uint64_t at, void *b, uint32_t n) { if (at + n > 0x80000000000ull && at < 0xf0000000000ull) return PHONE_GAME_FAULT; struct iovec l = {b, n}, r = {(void *)at, n}; return process_vm_readv(getpid(), &l, 1, &r, 1, 0) == (ssize_t)n ? PHONE_GAME_OK : PHONE_GAME_FAULT; }
 static uint8_t *rec_at;
 int phone_game_write(uint64_t at, const void *b, uint32_t n) { assert((at == (uint64_t)data_at && n == sizeof(struct own)) || (rec_at && at >= (uint64_t)rec_at && at + n <= (uint64_t)rec_at + sizeof(struct recs))); memcpy((void *)at, b, n); return PHONE_GAME_OK; }
-uint64_t phone_data_alloc(const char *t, uint32_t n) { if (!strcmp(t, "meinauto.rec")) { assert(n < 20000); if (!rec_at) rec_at = calloc(1, n); return (uint64_t)rec_at; } return (uint64_t)(data_at = calloc(1, n)); }
+uint64_t phone_data_alloc(const char *t, uint32_t n) { static uint8_t room_[0x1000]; if (!strcmp(t, "meinauto.room")) { assert(n == sizeof room_); return (uint64_t)room_; } if (!strcmp(t, "meinauto.rec")) { assert(n < 20000); if (!rec_at) rec_at = calloc(1, n); return (uint64_t)rec_at; } return (uint64_t)(data_at = calloc(1, n)); }
 uint64_t phone_code_alloc(const char *t, uint32_t n, uint64_t near) {
     static uint8_t *room; static int used; (void)near; assert(strlen(t) < 32); if (block(t)) return (uint64_t)block(t);
     if (!room) { room = mmap(text + 0x100000, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); memset(room, 0xcc, 0x10000); }
@@ -171,14 +174,13 @@ int main(void) {
     static const uint32_t len[NPROGRAMS] = {STORY_CODE, 0x100, 0x400000, 0x90000, 0x100};
     for (int p = 0; p < NPROGRAMS; p++) prog[p] = program(NAMES[p], len[p], 0xa00);
     root = program(0x5b5eeffe, 0x100, 1); other_root = program(0x1234, 0x100, 1);
-    struct { uint64_t p; uint32_t name, st, f, n; } *im = calloc(8, 24), *im2 = calloc(8, 24);
+    struct { uint64_t p; uint32_t name, st, f, n; } *im = gpu(8 * 24), *im2 = gpu(8 * 24), *im3 = gpu(8 * 24);
     for (int p = 0; p < NPROGRAMS; p++) { im[p + 1].p = (uint64_t)prog[p]; im[p + 1].name = NAMES[p]; im[p + 1].st = p == P_SHARED ? 0x100 : 0; }
-    im[P_LISTS + 1].name = 1; im[P_LISTS + 1].p = 0;
-    store[2] = 9; store[7] = (uint64_t)store_rows; store[8] = 24; store[11] = (uint64_t)store_bits; store_rows[3 * 8] = (uint64_t)prog[P_LISTS]; store_bits[1] = 1; store_rows[0] = 0x123; store_bits[0] = 1;
+    im[P_LISTS + 1].name = 1; im[P_LISTS + 1].p = 0; im3[1].name = NAMES[P_LISTS]; im3[1].p = (uint64_t)prog[P_LISTS]; set32(prog[P_SHARED], 0x144, 2); set64(prog[P_SHARED], 0x148, (uint64_t)im3);     // only the shared script has it
     set32(root, 0x144, 6); set64(root, 0x148, (uint64_t)im); set32(other_root, 0x144, 1); set64(other_root, 0x148, (uint64_t)im2);
     before(P_SHARED, 0x6f19f, 0xa1a1); before(P_SHARED, 0x2756b9, 0xb2b2); before(P_SHARED, 0x6e0bd, 0xb2b2); before(P_SHARED, 0x612cd5, 0xa1a1); before(P_LISTS, 0x81050, 0xa1a1); before(P_LISTS, 0x810a2, 0xb2b2);
     before(P_VEHICLES, 0x4c5b7, 0xa1a1); before(P_VEHICLES, 0x2373f9, 0xb2b2); before(P_VEHICLES, 0x3a1a82, 0xc3c3); before(P_VEHICLES, 0x3b079c, 0xc3c3);
-    for (int i = 0; i < 2; i++) { set64(th[i], 8, (uint64_t)inst[i]); set64(th[i], 0x20, (uint64_t)(i ? other_root : root)); set64(th[i], 0x18, (uint64_t)statics); set32(inst[i], 0x350, 0x50005 + i); set64(inst[i], 0, 0x77777770); set64(inst[i], 0x390, (uint64_t)th[i]); }
+    for (int i = 0; i < 2; i++) { set32(inst[i], 0x350, 5 + i); }
     natives_in(); move(); pthread_t t; pthread_create(&t, NULL, scripts, NULL);
 
     // writing down how it's done: started, a vehicle is registered in a garage, stopped
@@ -191,9 +193,9 @@ int main(void) {
     // looking changes nothing and calls nothing
     fresh(); assert(go(OWN_JOB_CHECK) == OC_READY && J.lines == 5 && !calls_n && !strcmp(J.line[4][1], "Ready, for Jason"));
     // not in the story (the main menu): it says what it did find
-    { uint64_t f = 0; g.checked = 0; memcpy(&f, root + 0x148, 8); set32(root, 0x144, 0); assert(go(OWN_JOB_CHECK) == OC_NOT_HERE && !calls_n && J.lines >= 5 && strstr(J.line[1][1], "Not among the 2")); set32(root, 0x144, 6); }
+    { uint64_t f = 0; g.checked = 0; memcpy(&f, root + 0x148, 8); set32(root, 0x144, 0); g_nprog = 0; g_learnt.n = 0; assert(go(OWN_JOB_CHECK) == OC_NOT_HERE && !calls_n && J.lines >= 4 && strstr(J.line[1][1], "Not among the 2")); set32(root, 0x144, 6); g_nprog = 0; }
     // anything different: nothing is called
-    set32(prog[P_SHARED], 0xf8, 12345); assert(go(OWN_JOB_REGISTER) == OC_NOT_HERE && !calls_n); set32(prog[P_SHARED], 0xf8, STORY_CODE);
+    set32(prog[P_SHARED], 0xf8, 12345); g_nprog = 0; assert(go(OWN_JOB_REGISTER) == OC_NOT_HERE && !calls_n); set32(prog[P_SHARED], 0xf8, STORY_CODE); g_nprog = 0;
     for (int i = 0; i < 3; i++) before((int[]){P_SHARED, P_LISTS, P_VEHICLES}[i], (uint32_t[]){0x6f19f, 0x81050, 0x4c5b7}[i], (uint16_t)(0x111 * (i + 1)));
     assert(go(OWN_JOB_REGISTER) == OC_NOT_HERE && !calls_n); for (int i = 0; i < 3; i++) before((int[]){P_SHARED, P_LISTS, P_VEHICLES}[i], (uint32_t[]){0x6f19f, 0x81050, 0x4c5b7}[i], 0xa1a1);
     seated_in = 0; assert(go(OWN_JOB_REGISTER) == OC_NO_CAR && !calls_n); seated_in = 1;
@@ -208,7 +210,7 @@ int main(void) {
     // as Lucia
     fresh(); who = playing = LUCIA; move(); assert(go(OWN_JOB_REGISTER) == OC_DONE && grants == 1);
     // a save was loaded: the statics are elsewhere
-    { static uint64_t s2[0x2000]; memcpy(s2, statics, sizeof s2); uint64_t old = statics[(0x100 + 0x4868) / 8]; s2[(0x100 + 0x4868) / 8] = old; statics[(0x100 + 0x4868) / 8] = 0; set64(th[0], 0x18, (uint64_t)s2); assert(go(OWN_JOB_CHECK) == OC_READY && !strcmp(J.line[4][1], "Ready, for Lucia")); set64(th[0], 0x18, (uint64_t)statics); statics[(0x100 + 0x4868) / 8] = old; g.checked = 0; }
+    { static uint64_t s2[0x2000]; memcpy(s2, statics, sizeof s2); uint64_t old = statics[(0x100 + 0x4868) / 8]; s2[(0x100 + 0x4868) / 8] = old; statics[(0x100 + 0x4868) / 8] = 0; cur_statics = s2; assert(go(OWN_JOB_CHECK) == OC_READY && !strcmp(J.line[4][1], "Ready, for Lucia")); cur_statics = statics; statics[(0x100 + 0x4868) / 8] = old; g.checked = 0; }
     // a script call that doesn't come back right: never again in this run of the game
     fresh(); breaks = 3; assert(go(OWN_JOB_REGISTER) == OC_BROKEN && !grants); int n = calls_n; assert(go(OWN_JOB_REGISTER) == OC_BROKEN && go(OWN_JOB_CHECK) == OC_BROKEN && calls_n == n);
     pid = 2; assert(go(OWN_JOB_REGISTER) == OC_DONE);

@@ -20,23 +20,29 @@ __asm__(".section .text.cave,\"ax\",@progbits\n"
         "own_thunk: sub $8, %rsp\n push %rax\n movabs $0x1122334455667788, %rdi\n call own_body\n"
         " mov %rax, 8(%rsp)\n pop %rax\n ret\n.balign 16, 0xcc\n");
 
-/* args: 0  look: ret = the script thread running now, this thread's TLS base, the script's id
- *       1  arm:  struct own *, script_call, thunk, the TLS base it has to be, the story's script thread.
- *                ret[0]: 0 armed, else ARM_*. Any script of the same game thread will do: it's the outermost one that
- *                returns to the thunk, so all of them are at rest then, the story's too (body looks). */
+/* args: 0  look: a[1] = struct look *, filled in with the script running now
+ *       1  arm:  struct own *, script_call, thunk. ret[0]: 0 armed, else ARM_*. The script has to be the one in struct own
+ *       2  read: from, to, how many 8-byte words. For the scripts themselves: they're in the part of the memory that
+ *                FruitBasket won't read for an app. Only for what a running script has linked: that is sure to be there. */
 __attribute__((force_align_arg_pointer)) FN static void own_arm(struct ctx *c) {
     u64 *a = c->args, *r = c->ret, fs, t, *fp = __builtin_frame_address(0), *hit = 0;
     __asm__("movq %%fs:0, %0" : "=r"(fs));
     t = AT64(fs, -0x180);
     r[0] = r[1] = r[2] = 0;
+    if (a[0] == 2) {
+        volatile u64 *from = (u64 *)a[1], *to = (u64 *)a[2];
+        for (u64 i = 0; i < a[3]; i++) to[i] = from[i];
+        r[0] = 1; return;
+    }
+    if (!t) { r[0] = ARM_THREAD; return; }
     if (a[0] == 0) {
-        if (!t) return;
-        r[0] = t; r[1] = fs;
-        u64 in = AT64(t, 8); if (in) r[2] = AT32(in, 0x350);
+        struct look *l = (struct look *)a[1];
+        l->thread = t; l->tls = fs; l->instance = AT64(t, 8); l->statics = AT64(t, 0x18); l->root = AT64(t, 0x20);
+        l->id = l->instance ? AT32(l->instance, 0x350) : 0;
         return;
     }
     struct own *d = (struct own *)a[1];
-    if (fs != a[4]) { r[0] = ARM_THREAD; return; }
+    if (AT64(t, 8) != d->instance || AT64(t, 0x20) != d->root) { r[0] = ARM_THREAD; return; }
     if (d->armed) { r[0] = ARM_BUSY; return; }
     for (int i = 0; i < 64; i++) {
         u64 *up = (u64 *)fp[0];
@@ -45,7 +51,7 @@ __attribute__((force_align_arg_pointer)) FN static void own_arm(struct ctx *c) {
         fp = up;
     }
     if (!hit) { r[0] = ARM_STACK; return; }
-    d->orig = hit[1]; d->thread = a[5]; d->done = 0; d->armed = 1;
+    d->orig = hit[1]; d->thread = t; d->done = 0; d->armed = 1;
     hit[1] = a[3];
 }
 
@@ -111,7 +117,7 @@ FN static u32 look(struct own *d) {
 FN static u64 own_body(struct own *d) {
     u64 orig = d->orig; u32 saved[4], res = OWN_OK;
     d->calls = 0;
-    if (AT32(d->thread, 0x10) << 24 != 2u << 24) res = OWN_NOT_AT_REST;
+    if (AT32(d->thread, 0x10) << 24 != 2u << 24 || AT64(d->thread, 8) != d->instance || AT64(d->thread, 0x20) != d->root) res = OWN_NOT_AT_REST;
     else if (d->broken) res = OWN_BROKEN;
     else {
         ((void (*)(u32 *, u32))d->heap_enter)(saved, 2);

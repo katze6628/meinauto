@@ -26,11 +26,10 @@ static uint64_t g_data; static int g_data_pid;
 
 void rec_path(char *p, unsigned n) { snprintf(p, n, "%s/register.txt", phone_dir()); }
 static void w(const char *f, ...) { va_list a; va_start(a, f); vfprintf(g_f, f, a); va_end(a); }
-static int r8(uint64_t at, uint64_t *v) { return !at || rd(at, v, 8); }
 static void hex(const char *what, uint64_t at, uint32_t n) {
     uint8_t b[0x400]; if (n > sizeof b) n = sizeof b;
     w("%s, %#llx:", what, (unsigned long long)at);
-    if (!at || rd(at, b, n)) { w(" can't be read\n"); return; }
+    if (!at || read_script(at, b, n)) { w(" can't be read\n"); return; }
     for (uint32_t i = 0; i < n; i++) w("%s%02x", i % 32 ? (i % 4 ? "" : " ") : "\n  ", b[i]);
     w("\n");
 }
@@ -67,52 +66,38 @@ int rec_stub(uint8_t *s, uint64_t at, uint64_t note, int site, uint64_t data, co
     return n;
 }
 
-static uint64_t code_of(uint64_t program) { uint64_t c; return r8(program + 0xe8, &c) ? 0 : c; }
 static void script(const char *what, uint64_t program) {
-    uint32_t n = 0; uint64_t t = 0; static struct { uint64_t program; uint32_t name, statics, first, types; } e[512];
-    w("%s: script %08x at %#llx, code at %#llx\n", what, name_of(program), (unsigned long long)program, (unsigned long long)code_of(program));
+    static struct import e[512]; const struct program *p = program_at(program);
+    if (!p) { w("%s: %#llx isn't a script\n", what, (unsigned long long)program); return; }
+    w("%s: script %08x at %#llx, code %#llx, %u bytes\n", what, p->name, (unsigned long long)program, (unsigned long long)p->code, p->len);
     hex("  header", program, 0x160);
-    if (rd(program + 0x144, &n, 4) || r8(program + 0x148, &t) || !n || n > 512 || rd(t, e, n * 24)) { w("  imports can't be read (%u at %#llx)\n", n, (unsigned long long)t); return; }
-    w("  %u imports:", n);
-    for (uint32_t i = 0; i < n && i < 200; i++) w("%s%08x@%x", i % 8 ? " " : "\n    ", e[i].name, e[i].statics);
+    int n = imports_of(program, e, 512); w("  %d imports:", n);
+    for (int i = 0; i < n; i++) w("%s%08x@%x=%llx", i % 5 ? " " : "\n    ", e[i].name, e[i].statics, (unsigned long long)e[i].program);
     w("\n");
 }
 static void about(void) {        // everything about the game that doesn't need a garage
-    static uint64_t p[4096]; char b[32]; time_t t = time(NULL);
+    time_t t = time(NULL);
     w("Mein Auto: how the game registers a vehicle\ngame %s, app %s, time %ld\n\n== The script engine\n", phone_game_version(), APP_VERSION, (long)t);
     hex("script call", F_SCRIPT_CALL, 0x200); hex("heap enter", F_HEAP_ENTER, 0x140); hex("heap leave", F_HEAP_LEAVE, 0xc0);
     for (int i = 0; i < 3; i++) hex(SITES[i].name, SITES[i].at, 0x60);
-    w("\n== Scripts the game has loaded\n"); hex("list", D_SCRIPTS, 0x80);
-    int n = all_loaded(p, 4096); w("%d:", n);
-    for (int i = 0; i < n; i++) w("%s%08x", i % 12 ? " " : "\n  ", name_of(p[i]));
-    w("\n");
-    for (int k = 0; k < NNAMES; k++) { snprintf(b, sizeof b, "needed %d (%08x)", k, NAMES[k]); uint64_t q = loaded(NAMES[k]); if (q) script(b, q); else w("%s: not loaded\n", b); }
-    static const uint32_t also[] = {0x17ca1d94, 0x5b5eeffe};
-    for (int k = 0; k < 2; k++) { uint64_t q = loaded(also[k]); if (q) script("also", q); else w("also %08x: not loaded\n", also[k]); }
     w("\n== Scripts running now\n");
     own_scripts(3);
     for (int i = 0; i < g_ncand; i++) {
-        uint64_t in = 0; w("\nscript %08x, %d imports, has %02x\n", g_cand[i].name, g_cand[i].imports, g_cand[i].has);
-        hex("  thread", g_cand[i].thread, 0xa0); r8(g_cand[i].thread + 8, &in); hex("  instance", in, 0x3c0);
-        if (i < 12) script("  its first", g_cand[i].root);
+        w("\nscript %08x, id %u, %d imports, has %02x, statics %#llx\n", g_cand[i].name, g_cand[i].id, g_cand[i].imports, g_cand[i].has, (unsigned long long)g_cand[i].statics);
+        hex("  instance", g_cand[i].instance, 0x3c0); script("  its first", g_cand[i].root);
     }
-    if (g_ncand) hex("\nthe game thread's own block, its end", g_cand[0].tls - 0x400, 0x400);
     fflush(g_f);
 }
 static void moment(int i, const struct rec *m) {
-    static uint64_t p[4096]; static int np; static double when;
-    if (!np || phone_now() - when > 5) { np = all_loaded(p, 4096); when = phone_now(); }
+    const struct program *first = m->t[4] ? program_at(m->t[4]) : NULL;
     w("\n#%d the game %s   (%.1f s)\n  arguments:", i, SITES[m->site].name, phone_now());
     for (unsigned k = 0; k < m->argc && k < 8; k++) w(" %llx", (unsigned long long)m->args[k]);
-    w("\n  game thread %#llx, script thread %#llx, first script %08x\n  thread:", (unsigned long long)m->tls, (unsigned long long)m->thread, name_of(m->t[4]));
+    w("\n  game thread %#llx, script thread %#llx, first script %08x\n  thread:", (unsigned long long)m->tls, (unsigned long long)m->thread, first ? first->name : 0);
     for (int k = 0; k < 20; k++) w("%s%llx", k % 8 ? " " : "\n    ", (unsigned long long)m->t[k]);
     w("\n  script functions, the last one first: %u\n", m->frames);
     for (unsigned k = 0; k < m->frames && k < REC_FRAMES; k++) {
-        uint64_t pc = m->frame[k][0], prog = m->frame[k][1]; uint32_t name = name_of(prog); uint64_t code = name ? code_of(prog) : 0;
-        if (!name) for (int x = 0; x < np && !name; x++) {        // which script is this in, then
-            uint64_t c = code_of(p[x]); uint32_t len = 0; if (c && pc >= c && !rd(p[x] + 0xf8, &len, 4) && pc < c + len) { name = name_of(p[x]); code = c; }
-        }
-        w("    %08x+%llx  ", name, (unsigned long long)(pc - code));
+        const struct program *p = program_at(m->frame[k][1]);
+        w("    %08x+%llx  ", p ? p->name : 0, (unsigned long long)(m->frame[k][0] - (p ? p->code : 0)));
         for (int x = 0; x < 7; x++) w(" %llx", (unsigned long long)m->frame[k][x]);
         w("\n      cells:");
         for (int x = 0; x < REC_CELLS; x++) w(" %llx", (unsigned long long)m->cell[k][x]);
@@ -170,7 +155,7 @@ static enum own_code record(struct rec_job *j) {
             uint64_t r = g_data + offsetof(struct recs, r) + sizeof m * next; uint32_t none = 0;
             if (rd(r, &m, sizeof m) || phone_game_write(r, &none, 4) != PHONE_GAME_OK) break;
             if (m.site > 2) continue;
-            moment(++told, &m); own_learn(m.thread, m.tls);
+            moment(++told, &m); own_learn(&(struct cand){.instance = m.t[1], .thread = m.thread, .statics = m.t[3], .root = m.t[4]});
             j->moments = told; if (m.site == 0) j->registered++;
         }
     }
@@ -178,7 +163,7 @@ static enum own_code record(struct rec_job *j) {
         on = 0; phone_game_write(g_data + offsetof(struct recs, on), &on, 4);
         for (int i = 0; i < 3; i++) if (in[i]) unhook(i, head);
         w("\n== Scripts running at the end\n"); if (!phone_job_cancelled()) own_scripts(2);
-        for (int i = 0; i < g_ncand; i++) w("script %08x, %d imports, has %02x, thread %#llx\n", g_cand[i].name, g_cand[i].imports, g_cand[i].has, (unsigned long long)g_cand[i].thread);
+        for (int i = 0; i < g_ncand; i++) w("script %08x, id %u, %d imports, has %02x\n", g_cand[i].name, g_cand[i].id, g_cand[i].imports, g_cand[i].has);
     } else w("\nthe game stopped\n");
     if (phone_game_pid() == g_pid && !rd(g_data + offsetof(struct recs, lost), &on, 4) && on) w("\n%u went by unwritten\n", on);
     w("\n%d moments, %d of them a vehicle being registered\n", j->moments, j->registered);
