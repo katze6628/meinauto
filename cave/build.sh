@@ -14,3 +14,4 @@ objcopy -O binary --only-section=.text.cave "$T/c.o" "$T/c.bin"
 echo "$2: $(stat -c %s "$T/c.bin") bytes"
 }
 make_one own.c own_code.h OWN_CODE
+make_one rec.c rec_code.h REC_CODE

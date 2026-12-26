@@ -9,7 +9,7 @@ A spawner for the iFruit phone in GTA VI with only the oddest vehicles, made wit
 
 "Works" means: the game made the vehicle, the app found it in the world and every part on its list went on. "Works, not every part": it's there, but some parts didn't go on. It says nothing about how well it drives.
 
-> **Where it stands: 0.2.1.** Spawning (0.1.1) works on a PS5. *Make it your own* has not registered anything on a console yet: the first try (0.2.0) found the script engine there, but not the story's script, and 0.2.1 looks for it another way. On a PC, against a stand-in for the game's script engine, it passes. Save by hand first, story mode only.
+> **Where it stands: 0.3.0.** Spawning works on a PS5. *Make it your own* has not registered anything on a console yet: 0.2.0 and 0.2.1 found the script engine there, but not the story's script. 0.3.0 can write down how a garage in the game does it, to find out. That has only run on a PC so far, against a stand-in. Save by hand first, story mode only.
 
 ## Make it your own (experimental)
 
@@ -18,6 +18,7 @@ Registers the vehicle you're sitting in as Jason's or Lucia's personal vehicle, 
 - **Check first** only reads. It compares the script engine, the story's scripts and its vehicle service with what this was made for, and shows what it found. If anything differs, it stops there and nothing is called
 - **Register the one you're in** shows up once that's all there. It only says it's yours when the story itself names your vehicle, both in the garage and as the one it keeps track of
 - The vehicle you have now can leave your garage: the people who worked this out warn for that
+- **Write down how a garage does it** watches while you register a vehicle in a garage yourself, and writes which of the game's scripts did what to `/data/fruitbasket/apps/meinauto/register.txt`. For that long, three of the game's functions (put the registered mark on, read it, make a vehicle the player's) take a detour through a note-taker; stopping puts their own code back. The file holds addresses, script numbers and handles of the game, nothing about you
 - If it says it went wrong: don't save, restart the game
 
 ## Good to know
@@ -54,4 +55,4 @@ GPL-3.0 ([LICENSE](LICENSE)). Not affiliated with Rockstar Games, Take-Two or So
     make test        # on a PC: python3 with numpy and Pillow, a C compiler
     make release     # needs the PS5 payload SDK in PS5_PAYLOAD_SDK
 
-`odd.txt` is the list, `app.c` the menu, `spawn.c` the delivery, `tune.c` the parts, `own.c` the registration, and `cave/` what runs in the game.
+`odd.txt` is the list, `app.c` the menu, `spawn.c` the delivery, `tune.c` the parts, `own.c` the registration, `rec.c` the note-taking, and `cave/` what runs in the game.

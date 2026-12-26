@@ -10,14 +10,16 @@
 #include "app_gen.h"
 #include "spawn.h"
 #include "odd.h"
+extern int g_any_time;
 #include "own.h"
+#include "rec.h"
 
 #define ROWS 24
 #define SETTLE_S 0.35      // new rows take a few frames to show: until then a press would mean the old ones
 #define LOOK_S 2.5         // trying them all: how long each one stays
 enum { AT_HOME, AT_LIST, AT_TRY, AT_CREDITS, AT_OWN, NPLACES };
 enum { DO_NOTHING = -1, DO_SURPRISE = 1000, DO_AGAIN, DO_FAVORITES, DO_SEARCH, DO_TRY, DO_GET_IN, DO_REPLACE, DO_REMOVE,
-       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_CREDITS, DO_OWN, DO_OWN_CHECK, DO_OWN_REGISTER, DO_GROUP = 2000 };
+       DO_TRY_NEW, DO_TRY_ALL, DO_TRY_STOP, DO_TRY_FAILED, DO_TRY_CLEAR, DO_CREDITS, DO_OWN, DO_OWN_CHECK, DO_OWN_REGISTER, DO_RECORD, DO_GROUP = 2000 };
 // What this console showed about each one. It goes into seen.txt by name.
 enum mark { NEW, WORKS, PARTLY, REFUSED, NOT_LOADED, NOT_SEEN, UNFINISHED, NMARKS };
 static const char *const MARKS[NMARKS] = {"", "Works", "Works, not every part", "The game refused it", "Didn't load", "Didn't turn up", "Never finished last time"};
@@ -30,7 +32,7 @@ static int g_get_in, g_replace, g_again = -1;
 static struct { int busy, id, item, removing, game; double since; struct spawn_job job; } g_order;
 static struct { int on, stop, all, done, good; uint8_t tried[NODD]; double next; } g_try;
 
-static struct { int busy, sure, ready_pid; struct own_job job; } g_own;
+static struct { int busy, sure, ready_pid; struct own_job job; int recording, rec_shown; struct rec_job rec; } g_own;
 
 // ---- what we know, on disk ----
 static void path(char *p, size_t n, const char *ext) { snprintf(p, n, "%s/seen.txt%s", phone_dir(), ext); }
@@ -82,6 +84,13 @@ static void draw(void) {
         if (!g_n) row(DO_NOTHING, "Nothing here yet", " ");
     } else if (g_at == AT_OWN) {
         phone_text(TXT_TITLE, "Make it your own (experimental)");
+        if (g_own.recording) {
+            snprintf(b, sizeof b, "%d moments, %d vehicles registered", g_own.rec.moments, g_own.rec.registered);
+            row(DO_RECORD, g_own.rec.stop ? "Finishing..." : "Stop writing it down", b);
+            row(DO_NOTHING, "Now register a vehicle in a garage", "Put the phone away if you like, this goes on");
+            return;
+        }
+        row(DO_RECORD, "Write down how a garage does it", "Then register one there yourself. Makes a .txt");
         row(DO_OWN_CHECK, g_own.busy ? "Busy..." : "Check first", "Only looks. Changes nothing in the game");
         if (g_own.ready_pid && g_own.ready_pid == phone_game_pid())
             row(DO_OWN_REGISTER, g_own.sure ? "Press again to register it" : "Register the one you're in", g_own.sure ? "The one you have now can leave the garage. Saved?" : "Save the game yourself first");
@@ -214,6 +223,23 @@ static void own_done(void *result, int st, void *arg) {
     }
     status(s); redraw();
 }
+static void rec_done(void *result, int st, void *arg) {
+    (void)result; (void)arg; g_own.busy = g_own.recording = 0; g_any_time = 0;
+    enum own_code c = st == PHONE_JOB_DONE ? g_own.rec.code : OC_CANCELLED; char b[96];
+    if (c == OC_DONE) { snprintf(b, sizeof b, "register.txt is ready: %d moments, %d registered", g_own.rec.moments, g_own.rec.registered); status(b); }
+    else status(c == OC_NOT_CONFIRMED ? "Couldn't watch, but register.txt helps too" : c == OC_WRONG_GAME ? "This needs GTA VI 01.002.001" : c == OC_HOST ? "FruitBasket has no room. Restart the game" : c == OC_NOT_READY ? "Load into story mode first"
+              : c == OC_AWAY ? "The game didn't answer. Try again" : c == OC_NOT_HERE ? "Couldn't start or write register.txt" : "Stopped");
+    redraw();
+}
+static void rec_press(void) {
+    if (g_own.recording) { g_own.rec.stop = 1; redraw(); return; }
+    if (g_own.busy) return;
+    if (g_order.busy || g_try.on) { status("Wait for the vehicle first"); return; }
+    memset(&g_own.rec, 0, sizeof g_own.rec); g_own.rec.code = OC_CANCELLED; g_any_time = 1;      // also with the phone away
+    g_own.busy = g_own.recording = phone_job(rec_run, &g_own.rec, rec_done) > 0; g_own.rec_shown = -1;
+    if (!g_own.busy) g_any_time = 0;
+    status(g_own.busy ? "Writing it down. Go and register one" : "Couldn't start. Try again"); redraw();
+}
 static void own_start(enum own_op op) {
     if (g_own.busy) return;
     if (g_order.busy) { status("Wait for the vehicle first"); return; }
@@ -277,6 +303,7 @@ static void press(int r) {
     case DO_TRY: enter(AT_TRY); break;
     case DO_CREDITS: enter(AT_CREDITS); break;
     case DO_OWN: enter(AT_OWN); break;
+    case DO_RECORD: rec_press(); break;
     case DO_OWN_CHECK: own_start(OWN_JOB_CHECK); break;
     case DO_OWN_REGISTER: if (g_own.busy) break; if (!g_own.sure) { g_own.sure = 1; redraw(); } else own_start(OWN_JOB_REGISTER); break;
     case DO_GET_IN: g_get_in = !g_get_in; phone_pref_set_int("get_in", g_get_in); redraw(); break;
@@ -311,6 +338,7 @@ void app_init(void) {
 }
 void app_tick(double now) {
     static int shown; settle(now); try_tick(now);
+    if (g_own.recording && g_at == AT_OWN && g_own.rec_shown != g_own.rec.moments) { g_own.rec_shown = g_own.rec.moments; redraw(); }
     int s = (int)(now - g_order.since);
     if (g_order.busy && g_order.item >= 0 && s > 3 && s != shown) { char b[96]; shown = s; snprintf(b, sizeof b, "Bringing %s... %d s", ODD[g_order.item].name, s); status(b); }
 }

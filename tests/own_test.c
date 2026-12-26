@@ -21,6 +21,8 @@ static double clock_s;
 static int nap(unsigned us) { clock_s += us / 1e6; return usleep(100); }
 #define usleep nap
 #include "../own.c"
+#define REC_SITES
+#include "../rec.c"
 #undef usleep
 
 uint64_t heap_cell[2]; uint64_t *heap_ptr = heap_cell; int heap_depth; uint64_t heap_one = 1;
@@ -34,6 +36,21 @@ __asm__(".text\n.balign 16\n"
 " .byte 0x89,0xf3,0x49,0x89,0xfc,0x49,0x8b,0x45,0,0x48,0x89,0x45,0xd0,0x74,0x2b\n .fill 64,1,0x90\n cmp $2,%ebx\n jne 1f\n movl $7,(%r12)\n incl heap_depth(%rip)\n1: add $0x28,%rsp\n pop %rbx\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n pop %rbp\n ret\n"
 "fake_leave: push %rbp\n mov %rsp,%rbp\n push %r15\n push %r14\n push %r13\n push %r12\n push %rbx\n sub $0x18,%rsp\n mov heap_ptr(%rip),%rax\n cmpq $0,heap_one(%rip)\n"
 " .byte 0x48,0x89,0xfb,0x48,0x8b,0,0x48,0x89,0x45,0xd0,0x44,0x8b,0x37\n cmp $7,%r14d\n jne 1f\n decl heap_depth(%rip)\n1: add $0x18,%rsp\n pop %rbx\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n pop %rbp\n ret\n");
+
+// ---- three natives, as the game's begin ----
+static uint8_t *text; static int natives_run[3];
+__attribute__((used)) static void native_body(struct { uint64_t *a, *r; int n; } *c, int which) { assert(c->n == 3 || c->n == 4); assert(((uint64_t)__builtin_frame_address(0) & 15) == 0); natives_run[which]++; if (c->r) c->r[0] = 0x99; }
+static void natives_in(void) {
+    static const uint8_t a[] = {0x55, 0x48, 0x89, 0xe5, 0x83, 0x7f, 0x10, 0x00, 0x78, 0x11}, b[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x53, 0x48, 0x83, 0xec, 0x10, 0x83, 0x7f, 0x10, 0x00, 0x78, 0x18};
+    text = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *p = text + 0x100 * i; int n; SITES[i].at = (uint64_t)p; uint64_t fn = (uint64_t)native_body;
+        if (i == 1) { memcpy(p, b, n = sizeof b); } else memcpy(p, a, n = sizeof a);
+        p[n++] = 0xbe; p[n++] = (uint8_t)i; memset(p + n, 0, 3); n += 3; p[n++] = 0x48; p[n++] = 0xb8; memcpy(p + n, &fn, 8); n += 8; p[n++] = 0xff; p[n++] = 0xd0;   // mov esi, i; mov rax, fn; call rax
+        if (i == 1) { static const uint8_t z[] = {0x48, 0x83, 0xc4, 0x10, 0x5b, 0x41, 0x5f}; memcpy(p + n, z, 7); n += 7; }
+        p[n++] = 0x5d; p[n++] = 0xc3;
+    }
+}
 
 // ---- the story ----
 #define CAR0 0x77
@@ -60,10 +77,19 @@ static void serve(void) {     // PLAYER_PED_ID, as FruitBasket hooks it
     if (rq.state != 1 || (rq.script && rq.script != id)) return;
     rq.state = 2; in_native = 1; struct { uint64_t *a, *r; int n, p; } c = {rq.a, rq.r, rq.n, 0}; ((void (*)(void *))rq.fn)(&c); in_native = 0; rq.state = 3;
 }
+static uint64_t frames[8][7], cells[64];
+static void use(int which, uint64_t t, uint32_t where, uint32_t v) {      // a script function using a native, with its frames on the script thread
+    for (int k = 0; k < 2; k++) { uint8_t *p = k ? prog[P_VEHICLES] : root; memcpy(&frames[k][0], p + 0xe8, 8); frames[k][0] += k ? where : 0x44; frames[k][1] = (uint64_t)p; frames[k][2] = (uint64_t)(cells + 8 * k); }
+    cells[8] = 0xc0ffee; uint64_t a[4] = {CAR0, CAR1, which == 2 ? 1 : REC_SERIAL, v}, r[3] = {0};
+    set64((uint8_t *)t, 0x40, (uint64_t)frames); set64((uint8_t *)t, 0x48, (uint64_t)frames[1]); set64((uint8_t *)t, 0x58, (uint64_t)frames[8]); set64((uint8_t *)t, 0x80, (uint64_t)cells); set64((uint8_t *)t, 0x88, (uint64_t)(cells + 64));
+    struct { uint64_t *a, *r; int n, p; } c = {a, r, which == 0 ? 4 : which == 1 ? 3 : 3, 0}; int before = natives_run[which];
+    ((void (*)(void *))SITES[which].at)(&c); assert(r[0] == 0x99 && natives_run[which] == before + 1);
+}
+static int garage;
 __attribute__((used, force_align_arg_pointer)) long vm_run(uint64_t t, uint64_t *f, uint32_t argc, uint64_t *a, uint64_t *ret, uint32_t retc) {
     uint8_t *state = (uint8_t *)(t + 0x10); uint8_t *p = (uint8_t *)f[1]; uint32_t at = (uint32_t)f[0];
     uint64_t fs; __asm__("mov %%fs:0,%0" : "=r"(fs)); assert(*(uint64_t *)(fs - 0x180) == t && *state == 1);
-    if (p == root || p == other_root) { assert(!heap_depth); if (p == other_root) serve();       /* the story itself never makes the hooked call */ *state = 2; return 0x1234; }
+    if (p == root || p == other_root) { assert(!heap_depth); if (p == root) { use(1, t, 0x1000, 0); use(1, t, 0x2000, 0); if (garage && !--garage) { use(0, t, 0x3b0999, 4242); use(2, t, 0x3b0aaa, 1); } } if (p == other_root) serve();       /* the story itself never makes the hooked call */ *state = 2; return 0x1234; }
     assert(!in_native && heap_depth == 1 && t == (uint64_t)th[0]); calls_n++;
     if (breaks && --breaks == 0) { *state = 3; return 0; }
 #define IS(P, A, N, R) (p == prog[P] && at == (A) && (assert(argc == (N) && retc == (R)), 1))
@@ -96,7 +122,8 @@ static void before(int p, uint32_t at, uint16_t v) { uint64_t c; memcpy(&c, prog
 
 // ---- the SDK and spawn.c ----
 int g_pid; uint64_t g_cave, g_player_id = 1, g_last[2];
-static uint8_t *code_at; static struct own *data_at;
+static struct own *data_at; static struct { char tag[32]; uint8_t *at; } blocks[16]; static int nblocks, hooks;
+static uint8_t *block(const char *t) { for (int i = 0; i < nblocks; i++) if (!strcmp(blocks[i].tag, t)) return blocks[i].at; return NULL; }
 enum spawn_code setup(void) { g_pid = pid; return SP_OK; }
 int stopped(void) { return pid != g_pid; }
 int phone_game_pid(void) { return pid; }
@@ -104,10 +131,20 @@ double phone_now(void) { return clock_s += 0.001; }
 #include <stdarg.h>
 void phone_log(const char *f, ...) { if (!getenv("V")) return; va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
 int phone_game_read(uint64_t at, void *b, uint32_t n) { struct iovec l = {b, n}, r = {(void *)at, n}; return process_vm_readv(getpid(), &l, 1, &r, 1, 0) == (ssize_t)n ? PHONE_GAME_OK : PHONE_GAME_FAULT; }
-int phone_game_write(uint64_t at, const void *b, uint32_t n) { assert(at == (uint64_t)data_at && n == sizeof(struct own)); memcpy((void *)at, b, n); return PHONE_GAME_OK; }
-uint64_t phone_data_alloc(const char *t, uint32_t n) { (void)t; return (uint64_t)(data_at = calloc(1, n)); }
-uint64_t phone_code_alloc(const char *t, uint32_t n, uint64_t near) { (void)near; assert(strlen(t) < 32); return (uint64_t)(code_at = mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)); }
-int phone_code_write(const char *t, uint32_t off, const void *b, uint32_t n, const void *old) { (void)t; (void)old; memcpy(code_at + off, b, n); return PH_CODE_OK; }
+static uint8_t *rec_at;
+int phone_game_write(uint64_t at, const void *b, uint32_t n) { assert((at == (uint64_t)data_at && n == sizeof(struct own)) || (rec_at && at >= (uint64_t)rec_at && at + n <= (uint64_t)rec_at + sizeof(struct recs))); memcpy((void *)at, b, n); return PHONE_GAME_OK; }
+uint64_t phone_data_alloc(const char *t, uint32_t n) { if (!strcmp(t, "meinauto.rec")) { assert(n < 20000); if (!rec_at) rec_at = calloc(1, n); return (uint64_t)rec_at; } return (uint64_t)(data_at = calloc(1, n)); }
+uint64_t phone_code_alloc(const char *t, uint32_t n, uint64_t near) {
+    static uint8_t *room; static int used; (void)near; assert(strlen(t) < 32); if (block(t)) return (uint64_t)block(t);
+    if (!room) { room = mmap(text + 0x100000, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); memset(room, 0xcc, 0x10000); }
+    strcpy(blocks[nblocks].tag, t); blocks[nblocks++].at = room + used; used += (n + 31) & ~15; return (uint64_t)block(t);
+}
+int phone_code_write(const char *t, uint32_t off, const void *b, uint32_t n, const void *old) { (void)old; assert(block(t)); memcpy(block(t) + off, b, n); return PH_CODE_OK; }
+int phone_hook_write(const char *t, uint64_t site, const void *b, const void *old, uint32_t n) { (void)t; assert((site & 7) + n <= 8); if (memcmp((void *)site, old, n)) return PH_CODE_BUSY; uint64_t v = *(uint64_t *)site; memcpy(&v, b, n); __atomic_store_n((uint64_t *)site, v, __ATOMIC_SEQ_CST); hooks += ((uint8_t *)b)[0] == 0xe9 ? 1 : -1; return PH_CODE_OK; }
+int phone_code_status(void) { return 0; }
+int phone_job_cancelled(void) { return 0; }
+const char *phone_dir(void) { return "build"; }
+const char *phone_game_version(void) { return "test"; }
 int phone_native(uint64_t fn, const uint64_t *a, int n, uint64_t r[3], unsigned flags) {
     assert(flags & PHONE_NATIVE_ANY_TIME); memcpy(rq.a, a, n * 8); rq.n = n; rq.fn = fn; rq.script = flags >> 16; rq.state = 1;
     for (int i = 0; rq.state != 3; i++) { if (i > 20000 && __sync_bool_compare_and_swap(&rq.state, 1, 0)) return PHONE_NATIVE_TIMEOUT; usleep(50); }
@@ -142,8 +179,15 @@ int main(void) {
     before(P_SHARED, 0x6f19f, 0xa1a1); before(P_SHARED, 0x2756b9, 0xb2b2); before(P_SHARED, 0x6e0bd, 0xb2b2); before(P_SHARED, 0x612cd5, 0xa1a1); before(P_LISTS, 0x81050, 0xa1a1); before(P_LISTS, 0x810a2, 0xb2b2);
     before(P_VEHICLES, 0x4c5b7, 0xa1a1); before(P_VEHICLES, 0x2373f9, 0xb2b2); before(P_VEHICLES, 0x3a1a82, 0xc3c3); before(P_VEHICLES, 0x3b079c, 0xc3c3);
     for (int i = 0; i < 2; i++) { set64(th[i], 8, (uint64_t)inst[i]); set64(th[i], 0x20, (uint64_t)(i ? other_root : root)); set64(th[i], 0x18, (uint64_t)statics); set32(inst[i], 0x350, 0x50005 + i); set64(inst[i], 0, 0x77777770); set64(inst[i], 0x390, (uint64_t)th[i]); }
-    move(); pthread_t t; pthread_create(&t, NULL, scripts, NULL);
+    natives_in(); move(); pthread_t t; pthread_create(&t, NULL, scripts, NULL);
 
+    // writing down how it's done: started, a vehicle is registered in a garage, stopped
+    { static struct rec_job R; pthread_t w; uint8_t was[3][16]; for (int i = 0; i < 3; i++) memcpy(was[i], (void *)SITES[i].at, 16);
+      for (int round = 1; round < 3; round++) {
+        memset(&R, 0, sizeof R); pthread_create(&w, NULL, rec_run, &R); for (int i = 0; i < 20000 && (hooks < 3 || R.moments < 2); i++) usleep(500);
+        assert(hooks == 3 && R.moments >= 2 && !R.registered); garage = 5; for (int i = 0; i < 20000 && R.moments < 4; i++) usleep(500);
+        assert(R.registered == 1); R.stop = 1; pthread_join(w, NULL); assert(R.code == OC_DONE && R.moments == 4 && !R.unhooked && !hooks); for (int i = 0; i < 3; i++) assert(!memcmp(was[i], (void *)SITES[i].at, 16)); }
+      char p[64], l[512]; int a = 0, b = 0, c = 0; rec_path(p, sizeof p); FILE *f = fopen(p, "r"); while (fgets(l, sizeof l, f)) { a += strstr(l, "    0e8e47d1+3b0999 ") != NULL; b += strstr(l, "first script 5b5eeffe") != NULL; c += strstr(l, "cells: c0ffee") != NULL; } fclose(f); assert(a == 1 && b == 4 && c == 4); }
     // looking changes nothing and calls nothing
     fresh(); assert(go(OWN_JOB_CHECK) == OC_READY && J.lines == 5 && !calls_n && !strcmp(J.line[4][1], "Ready, for Jason"));
     // not in the story (the main menu): it says what it did find

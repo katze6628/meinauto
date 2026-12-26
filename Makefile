@@ -1,10 +1,10 @@
 # Mein Auto.   make test   make preview   make release     (FB: a FruitBasket checkout; PS5_PAYLOAD_SDK for the console)
 APP := meinauto
-APP_SRCS := spawn.c tune.c own.c
+APP_SRCS := spawn.c tune.c own.c rec.c
 FB ?= ../FruitBasket
 export FB
 APP_CFLAGS := -I.
-APP_DEPS := spawn.h game.h tune.h partcats.h odd.h cave/cave.h own.h cave/own.h cave/own_code.h
+APP_DEPS := spawn.h game.h tune.h partcats.h odd.h cave/cave.h own.h cave/own.h cave/own_code.h own_in.h rec.h cave/rec.h cave/rec_code.h
 APP_TEST := meinauto-test
 include $(FB)/sdk/app.mk
 odd.h: odd.txt odd.py vehicles.py tools/hidden.h tools/vehicles.txt

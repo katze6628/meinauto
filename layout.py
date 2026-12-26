@@ -8,7 +8,7 @@ from phonekit import App, look, ui
 from phonekit.ui import LP, bind_text, image, label, list_view, stack
 
 ODD = odd.load(); N = sum(len(v) for _, v in ODD)
-app = App(name='Mein Auto', slug='meinauto', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.2.1',
+app = App(name='Mein Auto', slug='meinauto', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.3.0',
           author=os.environ.get('APP_AUTHOR', ''), description='The oddest vehicles in Leonida, delivered in front of you', **look.app_args())
 look.use(app, {0: 'Mein Auto', 1: 'Mein Auto'})
 status, title = app.text('status'), app.text('title')

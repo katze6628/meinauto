@@ -7,16 +7,10 @@
 #include "phone.h"
 #include "proto.h"
 #include "game.h"
-#include "own.h"
+#include "own_in.h"
 #include "cave/own.h"
 #include "cave/own_code.h"
 
-#ifndef F_SCRIPT_CALL                      // (the tests have their own)
-#define F_SCRIPT_CALL  0x164f2d0ull        // (thread, {offset, program} *, argc, args *, results *, how many)
-#define F_HEAP_ENTER   0x164d160ull        // (saved *, which)
-#define F_HEAP_LEAVE   0x164cca0ull        // (saved *)
-#define D_SCRIPTS      0xdc2f518ull        // every script program loaded: +0x10 slots, +0x38 -> them, +0x40 how far apart, +0x58 -> a bit each: in use
-#endif
 #define N_DECOR_GET_INT 0x6f22b90ull       // (entity, name) -> int
 #define N_WHO           0x707c8d0ull       // (player) -> their character
 #define JASON 0x072b3ff4u
@@ -24,7 +18,7 @@
 #define DECOR_SERIAL 0x45eebd7du           // on a registered vehicle: its serial
 #define STORY_CODE 0x9d2547u               // how long the shared script is in the version this was worked out on
 
-static const uint32_t NAMES[NPROGRAMS] = {0x08d17348, 0xc3607fd5, 0x0e8e47d1, 0xb6cb0ceb, 0x48391b87};
+const uint32_t NAMES[NPROGRAMS] = {0x08d17348, 0xc3607fd5, 0x0e8e47d1, 0xb6cb0ceb, 0x48391b87};
 static struct { int pid, checked; uint64_t code, data, thread, tls; struct own o; } g;
 
 static int rd64(uint64_t at, uint64_t *v) { return !at || (at & 7) || rd(at, v, 8); }
@@ -93,21 +87,31 @@ static enum own_code call_code(int st) { enum spawn_code c = call_error(st); ret
 // ---- which script is the story's ----
 // The game keeps its script instances in the thread's TLS block. They're found there by what they are: an object of the
 // same class as the one running now, with a script thread that points back at it.
-#define NCAND 40
-static struct { uint64_t thread, tls, root; uint32_t name; int imports, has, step; } g_cand[NCAND]; static int g_ncand;
-static uint32_t name_of(uint64_t program) {     // 0: no script program there
+struct cand g_cand[NCAND]; int g_ncand;
+static struct { int pid, n; uint64_t thread[8], tls[8]; } g_learnt;
+void own_learn(uint64_t thread, uint64_t tls) {
+    if (g_learnt.pid != g_pid) { memset(&g_learnt, 0, sizeof g_learnt); g_learnt.pid = g_pid; }
+    for (int i = 0; i < g_learnt.n; i++) if (g_learnt.thread[i] == thread) return;
+    if (thread && g_learnt.n < 8) { g_learnt.thread[g_learnt.n] = thread; g_learnt.tls[g_learnt.n++] = tls; }
+}
+uint32_t name_of(uint64_t program) {     // 0: no script program there
     uint32_t n; uint16_t v; return !program || (program & 7) || rd(program + 0x18, &v, 2) || v != 111 || rd32(program + 0x10, &n) ? 0 : n;
 }
-static uint64_t loaded(uint32_t name) {         // among all the scripts the game has loaded
-    uint32_t n, stride; uint64_t at, bits; static uint8_t map[0x4000], row[0x4000];
+int all_loaded(uint64_t *out, int max) {
+    uint32_t n, stride; uint64_t at, bits; static uint8_t map[0x4000], row[0x4000]; int found = 0;
     if (rd32(D_SCRIPTS + 0x10, &n) || rd64(D_SCRIPTS + 0x38, &at) || rd32(D_SCRIPTS + 0x40, &stride) || rd64(D_SCRIPTS + 0x58, &bits) || !at || !bits) return 0;
     if (!n || n > sizeof map * 8 || stride < 8 || stride > 0x400 || rd(bits, map, (n + 7) / 8)) return 0;
     uint32_t per = sizeof row / stride;
     for (uint32_t i = 0; i < n; i += per) {
         uint32_t k = n - i < per ? n - i : per;
         if (rd(at + (uint64_t)i * stride, row, k * stride)) continue;
-        for (uint32_t x = 0; x < k; x++) if (map[(i + x) >> 3] >> ((i + x) & 7) & 1) { uint64_t p; memcpy(&p, row + x * stride, 8); if (name_of(p) == name) return p; }
+        for (uint32_t x = 0; x < k; x++) if (map[(i + x) >> 3] >> ((i + x) & 7) & 1) { uint64_t p; memcpy(&p, row + x * stride, 8); if (found < max && name_of(p)) out[found++] = p; }
     }
+    return found;
+}
+uint64_t loaded(uint32_t name) {
+    static uint64_t p[4096]; int n = all_loaded(p, 4096);
+    for (int i = 0; i < n; i++) if (name_of(p[i]) == name) return p[i];
     return 0;
 }
 static uint64_t program_of(uint64_t root, uint32_t name) {      // among its imports, theirs, or what's loaded
@@ -156,9 +160,38 @@ static int service_of(int i, uint32_t *who) {       // sets up g.o for this scri
     g_cand[i].step = 3 + a + b + c;
     return c && !rd32(m + 0x124, who) && who_is(*who);
 }
+enum own_code own_prepare(void) {
+    enum spawn_code c = setup();
+    if (c != SP_OK) return c == SP_WRONG_GAME ? OC_WRONG_GAME : c == SP_HOST ? OC_HOST : OC_NOT_READY;
+    if (g.pid != g_pid) memset(&g, 0, sizeof g);
+    g.pid = g_pid;
+    if (!engine_ok()) return OC_NOT_HERE;
+    if (!g.data) {       // the code goes in once per run of the game
+        static uint8_t code[sizeof OWN_CODE]; uint32_t h = 2166136261u; char tag[32];
+        uint64_t data = phone_data_alloc("meinauto.own", sizeof(struct own)); if (!data) return OC_HOST;
+        memcpy(code, OWN_CODE, sizeof code); memcpy(code + OWN_DATA_AT, &data, 8);
+        for (unsigned i = 0; i < sizeof code; i++) h = (h ^ code[i]) * 16777619u;
+        snprintf(tag, sizeof tag, "meinauto.o%08x", h);
+        uint64_t at = phone_code_alloc(tag, sizeof code, 0);
+        if (!at || phone_code_write(tag, 0, code, sizeof code, NULL) != PH_CODE_OK) return OC_HOST;
+        g.code = at; g.data = data;
+    }
+    return OC_READY;
+}
+int own_scripts(double seconds) {
+    uint64_t r[3], a[1] = {0}, tls[8]; int ntls = 0; double t0 = phone_now(); g_ncand = 0;
+    while (phone_now() - t0 < seconds && !stopped()) {
+        if (native("look", g.code, a, 1, r, 0, 5)) return -1;
+        int known = !r[0] || !r[1]; for (int k = 0; k < ntls; k++) known |= tls[k] == r[1];
+        if (!known && ntls < 8) { tls[ntls++] = r[1]; look_around(r[0], r[1]); } else if (r[0]) candidate(r[0], r[1]);
+        usleep(25000);
+    }
+    return 0;
+}
 static enum own_code find_story(struct own_job *j) {
     uint64_t r[3], a[1] = {0}, tls[8]; int ntls = 0, st; uint32_t who; char b[64], t[64];
     g_ncand = 0;
+    if (g_learnt.pid == g_pid) for (int i = 0; i < g_learnt.n; i++) candidate(g_learnt.thread[i], g_learnt.tls[i]);
     for (int i = 0; i < 40 && !stopped(); i++) {
         if ((st = native("look", g.code, a, 1, r, 0, 5))) return call_code(st);
         if (r[0] && r[1]) {
@@ -182,22 +215,10 @@ static enum own_code check(struct own_job *j) {
 again:
     j->lines = 0;
     char b[64];
-    enum spawn_code c = setup();
-    if (c != SP_OK) return c == SP_WRONG_GAME ? OC_WRONG_GAME : c == SP_HOST ? OC_HOST : OC_NOT_READY;
-    if (g.pid != g_pid) memset(&g, 0, sizeof g);
-    g.pid = g_pid;
-    if (!engine_ok()) { line(j, "The game's script engine", "Not the code this was made for"); return OC_NOT_HERE; }
+    enum own_code p = own_prepare();
+    if (p == OC_NOT_HERE) line(j, "The game's script engine", "Not the code this was made for");
+    if (p != OC_READY) return p;
     line(j, "The game's script engine", "OK");
-    if (!g.data) {       // the code goes in once per run of the game
-        static uint8_t code[sizeof OWN_CODE]; uint32_t h = 2166136261u; char tag[32];
-        uint64_t data = phone_data_alloc("meinauto.own", sizeof(struct own)); if (!data) return OC_HOST;
-        memcpy(code, OWN_CODE, sizeof code); memcpy(code + OWN_DATA_AT, &data, 8);
-        for (unsigned i = 0; i < sizeof code; i++) h = (h ^ code[i]) * 16777619u;
-        snprintf(tag, sizeof tag, "meinauto.o%08x", h);
-        uint64_t at = phone_code_alloc(tag, sizeof code, 0);
-        if (!at || phone_code_write(tag, 0, code, sizeof code, NULL) != PH_CODE_OK) return OC_HOST;
-        g.code = at; g.data = data;
-    }
     if (!g.checked) {
         enum own_code f = find_story(j);
         if (f != OC_READY) return f;
