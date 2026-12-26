@@ -20,8 +20,10 @@ __asm__(".section .text.cave,\"ax\",@progbits\n"
         "own_thunk: sub $8, %rsp\n push %rax\n movabs $0x1122334455667788, %rdi\n call own_body\n"
         " mov %rax, 8(%rsp)\n pop %rax\n ret\n.balign 16, 0xcc\n");
 
-/* args: 0  look: ret = the script thread, its first program, its instance's id
- *       1  arm:  struct own *, script_call, thunk, the thread it has to be. ret[0]: 0 armed, else ARM_* */
+/* args: 0  look: ret = the script thread running now, this thread's TLS base, the script's id
+ *       1  arm:  struct own *, script_call, thunk, the TLS base it has to be, the story's script thread.
+ *                ret[0]: 0 armed, else ARM_*. Any script of the same game thread will do: it's the outermost one that
+ *                returns to the thunk, so all of them are at rest then, the story's too (body looks). */
 __attribute__((force_align_arg_pointer)) FN static void own_arm(struct ctx *c) {
     u64 *a = c->args, *r = c->ret, fs, t, *fp = __builtin_frame_address(0), *hit = 0;
     __asm__("movq %%fs:0, %0" : "=r"(fs));
@@ -29,12 +31,12 @@ __attribute__((force_align_arg_pointer)) FN static void own_arm(struct ctx *c) {
     r[0] = r[1] = r[2] = 0;
     if (a[0] == 0) {
         if (!t) return;
-        r[0] = t; r[1] = AT64(t, 0x20);
+        r[0] = t; r[1] = fs;
         u64 in = AT64(t, 8); if (in) r[2] = AT32(in, 0x350);
         return;
     }
     struct own *d = (struct own *)a[1];
-    if (t != a[4]) { r[0] = ARM_THREAD; return; }
+    if (fs != a[4]) { r[0] = ARM_THREAD; return; }
     if (d->armed) { r[0] = ARM_BUSY; return; }
     for (int i = 0; i < 64; i++) {
         u64 *up = (u64 *)fp[0];
@@ -43,7 +45,7 @@ __attribute__((force_align_arg_pointer)) FN static void own_arm(struct ctx *c) {
         fp = up;
     }
     if (!hit) { r[0] = ARM_STACK; return; }
-    d->orig = hit[1]; d->thread = t; d->done = 0; d->armed = 1;
+    d->orig = hit[1]; d->thread = a[5]; d->done = 0; d->armed = 1;
     hit[1] = a[3];
 }
 

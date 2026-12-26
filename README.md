@@ -9,7 +9,7 @@ A spawner for the iFruit phone in GTA VI with only the oddest vehicles, made wit
 
 "Works" means: the game made the vehicle, the app found it in the world and every part on its list went on. "Works, not every part": it's there, but some parts didn't go on. It says nothing about how well it drives.
 
-> **Where it stands: 0.2.0.** Spawning (0.1.1) works on a PS5. *Make it your own* has not run on a console yet: on a PC, against a stand-in for the game's script engine, it passes. Save by hand first, story mode only.
+> **Where it stands: 0.2.1.** Spawning (0.1.1) works on a PS5. *Make it your own* has not registered anything on a console yet: the first try (0.2.0) found the script engine there, but not the story's script, and 0.2.1 looks for it another way. On a PC, against a stand-in for the game's script engine, it passes. Save by hand first, story mode only.
 
 ## Make it your own (experimental)
 

@@ -6,7 +6,6 @@
 #include <unistd.h>
 #include "phone.h"
 #include "proto.h"
-#include "fbcode.h"
 #include "game.h"
 #include "own.h"
 #include "cave/own.h"
@@ -16,6 +15,7 @@
 #define F_SCRIPT_CALL  0x164f2d0ull        // (thread, {offset, program} *, argc, args *, results *, how many)
 #define F_HEAP_ENTER   0x164d160ull        // (saved *, which)
 #define F_HEAP_LEAVE   0x164cca0ull        // (saved *)
+#define D_SCRIPTS      0xdc2f518ull        // every script program loaded: +0x10 slots, +0x38 -> them, +0x40 how far apart, +0x58 -> a bit each: in use
 #endif
 #define N_DECOR_GET_INT 0x6f22b90ull       // (entity, name) -> int
 #define N_WHO           0x707c8d0ull       // (player) -> their character
@@ -25,7 +25,7 @@
 #define STORY_CODE 0x9d2547u               // how long the shared script is in the version this was worked out on
 
 static const uint32_t NAMES[NPROGRAMS] = {0x08d17348, 0xc3607fd5, 0x0e8e47d1, 0xb6cb0ceb, 0x48391b87};
-static struct { int pid, checked; uint64_t code, data, thread; uint32_t script; struct own o; } g;
+static struct { int pid, checked; uint64_t code, data, thread, tls; struct own o; } g;
 
 static int rd64(uint64_t at, uint64_t *v) { return !at || (at & 7) || rd(at, v, 8); }
 static int rd32(uint64_t at, uint32_t *v) { return !at || (at & 3) || rd(at, v, 4); }
@@ -90,10 +90,98 @@ static int native(const char *what, uint64_t fn, const uint64_t *a, int n, uint6
 }
 static enum own_code call_code(int st) { enum spawn_code c = call_error(st); return c == SP_HOST ? OC_HOST : c == SP_WRONG_GAME ? OC_WRONG_GAME : c == SP_AWAY ? OC_AWAY : OC_NOT_READY; }
 
+// ---- which script is the story's ----
+// The game keeps its script instances in the thread's TLS block. They're found there by what they are: an object of the
+// same class as the one running now, with a script thread that points back at it.
+#define NCAND 40
+static struct { uint64_t thread, tls, root; uint32_t name; int imports, has, step; } g_cand[NCAND]; static int g_ncand;
+static uint32_t name_of(uint64_t program) {     // 0: no script program there
+    uint32_t n; uint16_t v; return !program || (program & 7) || rd(program + 0x18, &v, 2) || v != 111 || rd32(program + 0x10, &n) ? 0 : n;
+}
+static uint64_t loaded(uint32_t name) {         // among all the scripts the game has loaded
+    uint32_t n, stride; uint64_t at, bits; static uint8_t map[0x4000], row[0x4000];
+    if (rd32(D_SCRIPTS + 0x10, &n) || rd64(D_SCRIPTS + 0x38, &at) || rd32(D_SCRIPTS + 0x40, &stride) || rd64(D_SCRIPTS + 0x58, &bits) || !at || !bits) return 0;
+    if (!n || n > sizeof map * 8 || stride < 8 || stride > 0x400 || rd(bits, map, (n + 7) / 8)) return 0;
+    uint32_t per = sizeof row / stride;
+    for (uint32_t i = 0; i < n; i += per) {
+        uint32_t k = n - i < per ? n - i : per;
+        if (rd(at + (uint64_t)i * stride, row, k * stride)) continue;
+        for (uint32_t x = 0; x < k; x++) if (map[(i + x) >> 3] >> ((i + x) & 7) & 1) { uint64_t p; memcpy(&p, row + x * stride, 8); if (name_of(p) == name) return p; }
+    }
+    return 0;
+}
+static uint64_t program_of(uint64_t root, uint32_t name) {      // among its imports, theirs, or what's loaded
+    static struct { uint64_t program; uint32_t name, statics, first, types; } e[512]; struct import im; uint32_t n; uint64_t t;
+    if (!import_of(root, name, &im) && im.program) return im.program;
+    if (!rd32(root + 0x144, &n) && n && n <= 512 && !rd64(root + 0x148, &t) && t && !rd(t, e, n * 24))
+        for (uint32_t i = 0; i < n; i++) if (e[i].program && e[i].program != root && !import_of(e[i].program, name, &im) && im.program) return im.program;
+    return loaded(name);
+}
+static void candidate(uint64_t thread, uint64_t tls) {
+    if (g_ncand == NCAND) return;
+    for (int i = 0; i < g_ncand; i++) if (g_cand[i].thread == thread) return;
+    uint64_t root = 0; uint32_t name = 0, n = 0; struct import im; int has = 0;
+    if (rd64(thread + 0x20, &root) || !(name = name_of(root))) return;
+    rd32(root + 0x144, &n);
+    for (int p = 0; p < NPROGRAMS; p++) has |= (name == NAMES[p] || !import_of(root, NAMES[p], &im)) << p;
+    phone_log("own: script %08x, %u imports, has %02x, thread %#llx", name, n, has, (unsigned long long)thread);
+    g_cand[g_ncand].thread = thread; g_cand[g_ncand].tls = tls; g_cand[g_ncand].root = root; g_cand[g_ncand].name = name; g_cand[g_ncand].imports = (int)n; g_cand[g_ncand].step = 0; g_cand[g_ncand++].has = has;
+}
+static void look_around(uint64_t thread, uint64_t tls) {
+    static uint64_t block[0x1000 / 8], in[0x80]; uint64_t own, vt; int at = -1;
+    candidate(thread, tls);
+    if (rd64(thread + 8, &own) || !own || rd64(own, &vt) || rd(own, in, sizeof in)) return;
+    for (int i = 0x300 / 8; i < 0x80; i++) if (in[i] == thread) { at = i * 8; break; }
+    int found = 0;
+    for (int page = 1; page <= 32; page++) {
+        if (rd((tls & ~0xfffull) - 0x1000ull * (page - 1), block, page == 1 ? (uint32_t)(tls & 0xff8) + 8 : 0x1000)) { if (page > 1) break; else continue; }
+        int n = page == 1 ? (int)((tls & 0xff8) / 8) : 0x1000 / 8;
+        for (int i = 0; i < n; i++) {
+            uint64_t p = block[i], v, t = 0, back;
+            if (p < 0x10000 || (p & 7) || p >> 47 || rd64(p, &v) || v != vt) continue;
+            if (at >= 0 ? rd64(p + at, &t) || !t || rd64(t + 8, &back) || back != p : 1) continue;
+            found++; candidate(t, tls);
+        }
+    }
+    phone_log("own: thread %#llx: its instance keeps it at %#x, %d in its TLS block", (unsigned long long)tls, at, found);
+}
+static int service_of(int i, uint32_t *who) {       // sets up g.o for this script; 1 when its vehicle service is there
+    uint64_t statics, s, m; struct import im; g_cand[i].step = 1;
+    if (import_of(g_cand[i].root, NAMES[P_SHARED], &im) || rd64(g_cand[i].thread + 0x18, &statics) || !statics) return 0;
+    g_cand[i].step = 2;
+    for (int p = 0; p < NPROGRAMS; p++) if (!(g.o.program[p] = program_of(g_cand[i].root, NAMES[p]))) { phone_log("own: %08x: no %08x", g_cand[i].name, NAMES[p]); return 0; }
+    g.o.services = statics + im.statics + 0x4868; g.thread = g_cand[i].thread; g.tls = g_cand[i].tls;
+    int a = !rd64(g.o.services, &s) && s, b = a && is_type(s, P_STORY, 0x41a), c = b && !rd64(s + 0x58, &m) && is_type(m, P_VEHICLES, 0x4d1);
+    phone_log("own: %08x: services %d %d %d", g_cand[i].name, a, b, c);
+    g_cand[i].step = 3 + a + b + c;
+    return c && !rd32(m + 0x124, who) && who_is(*who);
+}
+static enum own_code find_story(struct own_job *j) {
+    uint64_t r[3], a[1] = {0}, tls[8]; int ntls = 0, st; uint32_t who; char b[64], t[64];
+    g_ncand = 0;
+    for (int i = 0; i < 40 && !stopped(); i++) {
+        if ((st = native("look", g.code, a, 1, r, 0, 5))) return call_code(st);
+        if (r[0] && r[1]) {
+            int known = 0; for (int k = 0; k < ntls; k++) known |= tls[k] == r[1];
+            if (!known && ntls < 8) { tls[ntls++] = r[1]; look_around(r[0], r[1]); } else candidate(r[0], r[1]);
+        }
+        for (int k = 0; k < g_ncand; k++) if ((g_cand[k].has & (1 << P_SHARED)) && service_of(k, &who)) return OC_READY;
+        usleep(25000);
+    }
+    if (stopped()) return OC_CANCELLED;
+    snprintf(b, sizeof b, "Not among the %d found on %d threads", g_ncand, ntls); line(j, "The story's script", b);
+    int up = 0; for (int p = 0; p < NPROGRAMS; p++) up += loaded(NAMES[p]) != 0;
+    snprintf(b, sizeof b, "%d of %d", up, NPROGRAMS); line(j, "Story scripts the game has loaded", b);
+    for (int pass = 1; pass >= 0; pass--) for (int k = 0; k < g_ncand; k++) if ((g_cand[k].has != 0) == pass) {
+        snprintf(t, sizeof t, "Script %08x", g_cand[k].name); snprintf(b, sizeof b, "%d imports, has %02x, step %d", g_cand[k].imports, g_cand[k].has, g_cand[k].step); line(j, t, b);
+    }
+    return OC_NOT_HERE;
+}
+
 static enum own_code check(struct own_job *j) {
 again:
     j->lines = 0;
-    char b[64]; uint64_t r[3], a[1] = {0}; int st;
+    char b[64];
     enum spawn_code c = setup();
     if (c != SP_OK) return c == SP_WRONG_GAME ? OC_WRONG_GAME : c == SP_HOST ? OC_HOST : OC_NOT_READY;
     if (g.pid != g_pid) memset(&g, 0, sizeof g);
@@ -110,36 +198,11 @@ again:
         if (!at || phone_code_write(tag, 0, code, sizeof code, NULL) != PH_CODE_OK) return OC_HOST;
         g.code = at; g.data = data;
     }
-    // Which script is the story's: the one that has its vehicle scripts among its imports.
-    uint32_t seen[48]; int nseen = 0; struct import im[NPROGRAMS]; uint64_t root = 0;
-    uint64_t ctl = fb_ctl();
-    if (!g.checked && !ctl) return OC_HOST;
-    for (int i = 0; i < 60 && !g.checked && !root && !stopped(); i++) {
-        uint32_t id[8] = {0};
-        rd(ctl + FB_NC_SEEN, id, sizeof id);       // the scripts FruitBasket saw running lately
-        for (int k = 0; k < 8 && !root; k++) {
-            int known = !id[k] || id[k] > 0xffff || nseen == 48; uint32_t name = 0;
-            for (int n = 0; n < nseen; n++) known |= seen[n] == id[k];
-            if (known) continue;
-            seen[nseen++] = id[k];
-            st = native("look", g.code, a, 1, r, id[k], 1);
-            if (st == PHONE_NATIVE_TIMEOUT) continue;      // it ended meanwhile
-            if (st) return call_code(st);
-            if (!r[0] || !r[1] || (uint32_t)r[2] != id[k]) continue;
-            int has = 1; for (int p = 0; p < NPROGRAMS; p++) has &= !import_of(r[1], NAMES[p], &im[p]) && im[p].program;
-            rd32(r[1] + 0x10, &name); phone_log("own: script %u is %08x%s", id[k], name, has ? ", the story" : "");
-            if (has) { g.thread = r[0]; root = r[1]; g.script = id[k]; }
-        }
-        usleep(50000);
-    }
-    if (stopped()) return OC_CANCELLED;
-    if (!root && !g.checked) { snprintf(b, sizeof b, "Not among the %d that ran just now", nseen); line(j, "The story's script", b); return OC_NOT_HERE; }
-    line(j, "The story's script", "Found");
     if (!g.checked) {
-        uint64_t statics; if (rd64(g.thread + 0x18, &statics) || !statics) { line(j, "Its memory", "Can't be read"); return OC_NOT_HERE; }
-        for (int p = 0; p < NPROGRAMS; p++) g.o.program[p] = im[p].program;
-        g.o.services = statics + im[P_SHARED].statics + 0x4868;
+        enum own_code f = find_story(j);
+        if (f != OC_READY) return f;
     }
+    line(j, "The story's script", "Found");
     uint32_t len = 0; rd32(g.o.program[P_SHARED] + 0xf8, &len);
     snprintf(b, sizeof b, len == STORY_CODE ? "The version this was made for" : "Another version (%u, not %u)", len, STORY_CODE);
     line(j, "Its scripts", b); if (len != STORY_CODE) return OC_NOT_HERE;
@@ -159,15 +222,16 @@ again:
 
 // ---- one step in the game (cave/own.c) ----
 static enum own_code step(uint32_t op) {
-    uint64_t a[5] = {1, g.data, F_SCRIPT_CALL, g.code + OWN_THUNK, g.thread}, r[3]; int st;
+    uint64_t a[6] = {1, g.data, F_SCRIPT_CALL, g.code + OWN_THUNK, g.tls, g.thread}, r[3]; int st, rests = 0;
+again:
     g.o.op = op; g.o.armed = g.o.done = 0;
     if (phone_game_write(g.data, &g.o, sizeof g.o) != PHONE_GAME_OK) return OC_NOT_READY;
     for (int t = 0; ; t++) {
-        if ((st = native("arm", g.code, a, 5, r, g.script, 5))) return call_code(st);
+        if ((st = native("arm", g.code, a, 6, r, 0, 5))) return call_code(st);
         if (r[0] == ARM_OK) break;
         phone_log("own: not armed (%llu)", (unsigned long long)r[0]);
-        if (t == 20 || stopped()) return OC_NOT_READY;
-        usleep(50000);
+        if (t == 100 || stopped()) return OC_NOT_READY;
+        usleep(20000);
     }
     double t0 = phone_now(); struct own o;
     do {
@@ -178,6 +242,7 @@ static enum own_code step(uint32_t op) {
     if (!o.done) { g.o.broken = 1; phone_log("own: step %u never ran", op); return OC_BROKEN; }
     g.o = o;
     phone_log("own: step %u: %u, %u calls (last %x), in use %u, tracked %u, %u cars", op, o.result, o.calls, o.last, o.in_use, o.tracked, o.cars);
+    if (o.result == OWN_NOT_AT_REST && ++rests < 20) { usleep(30000); goto again; }      // nothing was called
     return o.broken ? OC_BROKEN : o.result == OWN_OK ? OC_READY : OC_NOT_READY;
 }
 static enum own_code sit(uint64_t car[2]) {

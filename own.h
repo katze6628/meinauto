@@ -11,7 +11,7 @@ enum own_code {
     OC_BROKEN,           // a script call didn't come back right: only after a restart of the game again
     OC_AWAY, OC_NOT_READY, OC_WRONG_GAME, OC_HOST, OC_CANCELLED,
 };
-#define OWN_LINES 7
+#define OWN_LINES 18
 struct own_job {
     enum own_op op;
     enum own_code code;
